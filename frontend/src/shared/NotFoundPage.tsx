@@ -1,14 +1,11 @@
-import { Link } from "react-router-dom";
+import { ButtonLink } from "./Button";
+import { PageHeader } from "./PageHeader";
 
 export function NotFoundPage() {
   return (
     <section>
-      <h1 className="text-2xl font-semibold">Page not found</h1>
-      <p className="mt-2">
-        <Link to="/" className="underline">
-          Back to the start page
-        </Link>
-      </p>
+      <PageHeader title="Page not found" subtitle="This address does not belong to the app." />
+      <ButtonLink to="/">Back to the start page</ButtonLink>
     </section>
   );
 }

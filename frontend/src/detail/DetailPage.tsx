@@ -1,7 +1,13 @@
 import { useParams } from "react-router-dom";
 
+import { EmptyState } from "../shared/EmptyState";
+import { ErrorNote } from "../shared/ErrorNote";
 import { useStatus } from "../shared/hooks";
 import { NotFoundPage } from "../shared/NotFoundPage";
+import { PageHeader } from "../shared/PageHeader";
+import { Panel } from "../shared/Panel";
+import { Progress } from "../shared/Progress";
+import { StateBadge } from "../shared/StateBadge";
 
 /** The detail view of one satellite. Owner: Adrian (WORK.md, section 4). */
 export function DetailPage() {
@@ -15,17 +21,25 @@ export function DetailPage() {
 function SatelliteDetail({ norad }: { norad: number }) {
   const { status, error } = useStatus(norad);
   return (
-    <section>
-      <h1 className="text-2xl font-semibold">Satellite {norad}</h1>
-      {error !== null && <p className="mt-2 text-red-700">{error}</p>}
-      {status !== null && (
-        <p className="mt-2">
-          State: {status.state}
-          {status.step_name !== null && `, ${status.step_name}`}
-          {status.message !== "" && `. ${status.message}`}
-        </p>
+    <div className="space-y-6">
+      <PageHeader
+        title={`Satellite ${norad}`}
+        aside={status !== null ? <StateBadge state={status.state} /> : undefined}
+      />
+      {error !== null && <ErrorNote>{error}</ErrorNote>}
+      {status !== null && status.state === "running" && (
+        <Panel title="Progress">
+          <Progress status={status} />
+        </Panel>
       )}
-      <p className="mt-2 text-neutral-600">The detail view is not built yet.</p>
-    </section>
+      {status !== null && status.state !== "running" && status.message !== "" && (
+        <Panel title="Last run">
+          <p className="text-sm">{status.message}</p>
+        </Panel>
+      )}
+      <Panel title="Decoded data">
+        <EmptyState>The detail view is not built yet.</EmptyState>
+      </Panel>
+    </div>
   );
 }
