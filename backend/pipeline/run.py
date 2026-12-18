@@ -16,7 +16,7 @@ from backend.pipeline.feasibility import (
     model_verdict,
 )
 from backend.pipeline.grok import GrokModel, Model
-from backend.pipeline.inputs import Message, read_messages
+from backend.pipeline.inputs import Message, read_messages, read_satellite_name
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder
 from backend.pipeline.sorting import Sorted, sort_messages
 
@@ -86,12 +86,6 @@ def check_feasibility(
     return verdict
 
 
-def satellite_name(norad: int) -> str:
-    # The contract gives the pipeline no file that holds the satellite's name.
-    # Open question for Adrian, see plans/philipp.md.
-    return f"NORAD {norad}"
-
-
 def remove_old_results(norad: int) -> None:
     """A new full run starts clean, so files of an older run are never mixed with new ones."""
     for name in ("decoded.csv", "report.md", "decoder.ksy"):
@@ -118,7 +112,7 @@ def run_steps(
         return
     remove_old_results(norad)
     sorted_messages = sort_messages(messages, model, MODEL_INSTRUCTIONS, status, log)
-    fields = FieldsFile(norad, satellite_name(norad), sorted_messages.layout_notes)
+    fields = FieldsFile(norad, read_satellite_name(norad), sorted_messages.layout_notes)
     write_outputs(norad, sorted_messages, fields, status, log)
     status.finish(
         "decoded",
