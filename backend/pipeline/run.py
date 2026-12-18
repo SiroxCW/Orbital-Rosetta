@@ -5,6 +5,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable
 
+from backend.pipeline.decoded import write_decoded
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.feasibility import (
     MIN_MESSAGES,
@@ -16,7 +17,8 @@ from backend.pipeline.feasibility import (
 )
 from backend.pipeline.grok import GrokModel, Model
 from backend.pipeline.inputs import Message, read_messages
-from backend.pipeline.outputs import Log, StatusWriter
+from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder
+from backend.pipeline.sorting import Sorted, sort_messages
 
 MODEL_INSTRUCTIONS = (
     "You are the judging part of a pipeline that works out the format of undocumented satellite "
@@ -84,6 +86,25 @@ def check_feasibility(
     return verdict
 
 
+def satellite_name(norad: int) -> str:
+    # The contract gives the pipeline no file that holds the satellite's name.
+    # Open question for Adrian, see plans/philipp.md.
+    return f"NORAD {norad}"
+
+
+def remove_old_results(norad: int) -> None:
+    """A new full run starts clean, so files of an older run are never mixed with new ones."""
+    for name in ("decoded.csv", "report.md", "decoder.ksy"):
+        (results_folder(norad) / name).unlink(missing_ok=True)
+
+
+def write_outputs(norad: int, sorted_messages: Sorted, fields: FieldsFile, status: StatusWriter, log: Log) -> None:
+    status.running(5, "Writing the decoded values of all messages.")
+    log.step(5)
+    write_decoded(results_folder(norad) / "decoded.csv", sorted_messages.parsed, sorted_messages.labels, {})
+    log.note(f"Wrote decoded.csv with {len(sorted_messages.parsed)} rows and {len(fields.fields)} identified fields.")
+
+
 def run_steps(
     norad: int, check_only: bool, make_model: Callable[[], Model], min_messages: int, status: StatusWriter
 ) -> None:
@@ -95,7 +116,15 @@ def run_steps(
     if verdict.state == NOT_DECODABLE or check_only:
         status.finish(verdict.state, verdict.message)
         return
-    raise PipelineError("Step 3 (sort messages) is not built yet.")
+    remove_old_results(norad)
+    sorted_messages = sort_messages(messages, model, MODEL_INSTRUCTIONS, status, log)
+    fields = FieldsFile(norad, satellite_name(norad), sorted_messages.layout_notes)
+    write_outputs(norad, sorted_messages, fields, status, log)
+    status.finish(
+        "decoded",
+        f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages. "
+        "The physics tests are not built yet.",
+    )
 
 
 def run(
