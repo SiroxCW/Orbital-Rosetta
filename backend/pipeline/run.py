@@ -96,6 +96,15 @@ def check_feasibility(
     return verdict
 
 
+def satellite_name(norad: int, log: Log) -> str:
+    """The name for fields.json and the report. It goes into no question to the model."""
+    name = read_satellite_name(norad)
+    if name is None:
+        log.note(f"meta.json is missing or holds no name. The satellite is called NORAD {norad} in the results.")
+        return f"NORAD {norad}"
+    return name
+
+
 def remove_old_results(norad: int) -> None:
     """A new full run starts clean, so files of an older run are never mixed with new ones."""
     for name in ("decoded.csv", "report.md", "decoder.ksy"):
@@ -165,7 +174,7 @@ def run_steps(
         return
     remove_old_results(norad)
     sorted_messages = sort_messages(messages, model, MODEL_INSTRUCTIONS, status, log)
-    fields = FieldsFile(norad, read_satellite_name(norad), sorted_messages.layout_notes)
+    fields = FieldsFile(norad, satellite_name(norad, log), sorted_messages.layout_notes)
     columns, test_notes = match_against_physics(sorted_messages.types, model, MODEL_INSTRUCTIONS, fields, status, log)
     report = partial(
         write_report,

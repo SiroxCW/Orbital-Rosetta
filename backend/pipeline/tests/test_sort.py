@@ -169,6 +169,23 @@ def test_full_run_on_the_example_writes_files_that_keep_the_contract(folder: Pat
     assert "# Decoding report: Example-Sat (99999)" in (results / "report.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("meta", [None, "{}", '{"name": "  "}', '{"name": 7}', "not json"])
+def test_without_a_name_in_meta_the_satellite_is_called_by_its_number(folder: Path, meta: str | None) -> None:
+    path = folder / "data" / str(EXAMPLE_NORAD) / "meta.json"
+    path.unlink() if meta is None else path.write_text(meta, encoding="utf-8")
+    code = run(EXAMPLE_NORAD, check_only=False, make_model=lambda: FixedModel([ACCESS_OK, SAYS_READY]), min_messages=5)
+    results = folder / "results" / str(EXAMPLE_NORAD)
+    assert code == 0
+    assert json.loads((results / "fields.json").read_text(encoding="utf-8"))["satellite"] == "NORAD 99999"
+    assert "The satellite is called NORAD 99999 in the results." in (results / "log.md").read_text(encoding="utf-8")
+
+
+def test_satellite_name_is_never_given_to_the_model(folder: Path) -> None:
+    model = FixedModel([ACCESS_OK, SAYS_READY])
+    assert run(EXAMPLE_NORAD, check_only=False, make_model=lambda: model, min_messages=5) == 0
+    assert all("Example-Sat" not in question for question in model.questions)
+
+
 def test_decoded_rows_copy_the_orbit_context_and_link_by_row(folder: Path) -> None:
     run(EXAMPLE_NORAD, check_only=False, make_model=lambda: FixedModel([ACCESS_OK, SAYS_READY]), min_messages=5)
     lines = (folder / "results" / str(EXAMPLE_NORAD) / "decoded.csv").read_text(encoding="utf-8").splitlines()

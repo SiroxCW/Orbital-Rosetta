@@ -111,15 +111,17 @@ def read_messages(norad: int) -> list[Message]:
     return [to_message(row, frame, orbit, orbit_path) for row, (frame, orbit) in enumerate(zip(frames, orbit_rows))]
 
 
-def read_satellite_name(norad: int) -> str:
-    """The satellite's name from meta.json, the only contract file that holds it."""
+def read_satellite_name(norad: int) -> str | None:
+    """The satellite's name from meta.json, or None when the file is missing or holds no name.
+
+    The contract allows the pipeline this one key of meta.json, and only as
+    the `satellite` of fields.json. The name is never given to the model.
+    """
     path = data_folder(norad) / "meta.json"
     try:
         name = json.loads(path.read_text(encoding="utf-8"))["name"]
-    except OSError:
-        raise PipelineError(f"{path} does not exist. Run the download first.") from None
-    except (ValueError, KeyError, TypeError):
-        raise PipelineError(f"{path} holds no satellite name.") from None
-    if not isinstance(name, str):
-        raise PipelineError(f"{path} holds no satellite name.")
-    return name
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(name, str) or not name.strip():
+        return None
+    return name.strip()
