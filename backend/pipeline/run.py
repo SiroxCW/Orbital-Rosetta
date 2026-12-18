@@ -18,6 +18,7 @@ from backend.pipeline.feasibility import (
     model_verdict,
 )
 from backend.pipeline.inputs import Message, read_messages, read_satellite_name
+from backend.pipeline.message_types import has_no_header
 from backend.pipeline.ksy import TypeLayout, decoder_id, ksy_text, type_layouts
 from backend.pipeline.model import Model, model_note
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder, write_text
@@ -32,6 +33,10 @@ MODEL_INSTRUCTIONS = (
     "Answer with one JSON object and nothing else."
 )
 NO_DECODER = "No field was identified, so no decoder file was written and no decoder was tested."
+NO_DECODER_WITHOUT_HEADER = (
+    "No decoder file was written and no decoder was tested: every identified field lies in messages without "
+    "a radio header, and the decoder file cannot describe such messages yet."
+)
 TEST_PENDING = "decoder.ksy was written. Its test (step 6) had not ended when this report was made."
 
 
@@ -107,6 +112,25 @@ def satellite_name(norad: int, log: Log) -> str:
     return name
 
 
+def fields_without_header(columns: list[DecodedColumn]) -> int:
+    return sum(has_no_header(column.label) for column in columns)
+
+
+def no_decoder_note(columns: list[DecodedColumn]) -> str:
+    return NO_DECODER_WITHOUT_HEADER if fields_without_header(columns) else NO_DECODER
+
+
+def left_out_note(columns: list[DecodedColumn]) -> str:
+    """Said after every note about the decoder file when some fields are not in it. Empty when all are."""
+    left_out = fields_without_header(columns)
+    if not left_out:
+        return ""
+    return (
+        f" {left_out} identified fields lie in messages without a radio header. The decoder file cannot describe "
+        "such messages yet, so these fields are not in it and were not part of its test."
+    )
+
+
 def remove_old_results(norad: int) -> None:
     """A new full run starts clean, so files of an older run are never mixed with new ones."""
     for name in ("decoded.csv", "report.md", "decoder.ksy"):
@@ -132,8 +156,12 @@ def write_outputs(
     layouts = type_layouts(sorted_messages.parsed, sorted_messages.labels, sorted_messages.markers, columns)
     if layouts:
         write_text(folder / "decoder.ksy", ksy_text(norad, fields.satellite, layouts, fields.fields))
-        log.note(f"Wrote decoder.ksy with {len(columns)} fields in {len(layouts)} types of message. It is not tested yet.")
-    report(decoder_note=TEST_PENDING if layouts else NO_DECODER)
+        in_decoder = len(columns) - fields_without_header(columns)
+        log.note(
+            f"Wrote decoder.ksy with {in_decoder} fields in {len(layouts)} types of message. It is not tested yet."
+            f"{left_out_note(columns)}"
+        )
+    report(decoder_note=TEST_PENDING + left_out_note(columns) if layouts else no_decoder_note(columns))
     log.note("Wrote report.md.")
     return layouts
 
@@ -141,6 +169,7 @@ def write_outputs(
 def run_decoder_test(
     norad: int,
     sorted_messages: Sorted,
+    columns: list[DecodedColumn],
     layouts: list[TypeLayout],
     report: Callable[..., None],
     status: StatusWriter,
@@ -151,11 +180,12 @@ def run_decoder_test(
     log.step(6)
     folder = results_folder(norad)
     if not layouts:
-        result = DecoderTest(NOT_TESTED, NO_DECODER)
+        result = DecoderTest(NOT_TESTED, no_decoder_note(columns))
     else:
-        result = check_decoder(
+        tested = check_decoder(
             folder / "decoder.ksy", decoder_id(norad), folder / "decoded.csv", sorted_messages.parsed, layouts
         )
+        result = DecoderTest(tested.state, tested.summary + left_out_note(columns))
     if result.state == FAILED:
         (folder / "decoder.ksy").unlink()
     log.note(result.summary)
@@ -191,7 +221,7 @@ def run_steps(
         model_note(model),
     )
     layouts = write_outputs(norad, sorted_messages, columns, fields, report, status, log)
-    decoder = run_decoder_test(norad, sorted_messages, layouts, report, status, log)
+    decoder = run_decoder_test(norad, sorted_messages, columns, layouts, report, status, log)
     status.finish(
         "decoded",
         f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages. "

@@ -102,8 +102,73 @@ def test_model_can_only_choose_markers_that_code_offered() -> None:
 
 def test_labels_carry_the_marker_values_and_text_is_kept_apart() -> None:
     parsed = parse_all(two_layouts(4))
-    assert type_labels(parsed, {8: [0]}) == ["len8_01", "len8_02", "len8_01", "len8_02", "text", "text_no_header"]
+    assert type_labels(parsed, {"len8": [0]}) == ["len8_01", "len8_02", "len8_01", "len8_02", "text", "text_no_header"]
     assert type_labels(parsed, {})[:2] == ["len8", "len8"]
+
+
+# --- messages without a radio header ------------------------------------------
+
+
+def without_header(row: int, body: bytes) -> Message:
+    return Message(row, body, "TEST-JN88ee", START + timedelta(seconds=10 * row), {"time_quality": "ok", "rx_illum": "sunlit"})
+
+
+def headerless_messages(count: int, first_row: int = 0) -> list[Message]:
+    """Binary messages of 8 bytes without a radio header. The first byte is 1 or 2."""
+    return [
+        without_header(first_row + number, bytes([0xF1 + number % 2, number % 256, 0xFF, 0x80]) + bytes(4))
+        for number in range(count)
+    ]
+
+
+def test_message_without_a_radio_header_is_its_own_payload_and_is_grouped_by_length() -> None:
+    parsed = parse_all(headerless_messages(400))
+    assert all(item.header == b"" and len(item.payload) == 8 for item in parsed)
+    assert set(type_labels(parsed, {})) == {"noheader_len8"}
+    (group,) = length_groups(parsed)
+    assert (group.label, group.length, group.has_header, len(group.members)) == ("noheader_len8", 8, False, 400)
+    assert list(group.marker_candidates) == [0]
+
+
+def test_group_without_a_radio_header_reaches_the_value_candidates(folder: Path) -> None:
+    model = FixedModel([{"groups": [{"length": 8, "marker_offsets": [], "reason": "One layout."}]}])
+    log = Log(EXAMPLE_NORAD, "test")
+    result = sort_messages(headerless_messages(800), model, "instructions", StatusWriter(EXAMPLE_NORAD), log)
+    (message_type,) = result.types
+    assert (message_type.label, message_type.length, len(message_type.members)) == ("noheader_len8", 8, 800)
+    assert message_type.candidates
+    text = log.path.read_text(encoding="utf-8")
+    assert "No AX.25 radio header was found" in text
+    assert "800 messages are binary and have no radio header" in text
+    assert "Message length 8 B without a radio header: no type marker" in text
+    assert "No message type has" not in text
+    assert "no radio header" in model.questions[0] and "after the\nradio header" not in model.questions[0]
+    assert any("is the whole message, which has no radio header" in note for note in result.layout_notes)
+
+
+def test_same_length_with_and_without_a_radio_header_stays_two_groups(folder: Path) -> None:
+    # The same number of bytes after a header and in a whole message is a coincidence, not one type.
+    messages = two_layouts(800) + headerless_messages(800, first_row=900)
+    answers = [
+        {"groups": [{"length": 8, "marker_offsets": [0], "reason": "Two layouts."}]},
+        {"groups": [{"length": 8, "marker_offsets": [], "reason": "One layout."}]},
+    ]
+    model = FixedModel(answers)
+    result = sort_messages(messages, model, "instructions", StatusWriter(EXAMPLE_NORAD), Log(EXAMPLE_NORAD, "test"))
+    assert sorted(message_type.label for message_type in result.types) == ["len8_01", "len8_02", "noheader_len8"]
+    assert result.markers == {"len8": [0]}
+    assert [len(message_type.members) for message_type in result.types] == [800, 400, 400]
+    assert "after the\nradio header" in model.questions[0]
+
+
+def test_messages_with_a_radio_header_are_asked_about_and_sorted_as_before(folder: Path) -> None:
+    model = FixedModel([{"groups": [{"length": 8, "marker_offsets": [0], "reason": "Two layouts."}]}])
+    sort_messages(two_layouts(800), model, "instructions", StatusWriter(EXAMPLE_NORAD), Log(EXAMPLE_NORAD, "test"))
+    (question,) = model.questions
+    assert question.startswith(
+        "A satellite sends several kinds of message. They were grouped by payload length (the bytes after the\n"
+        "radio header). In each group, the listed offsets near the start of the payload take only a few\nvalues."
+    )
 
 
 def test_sorting_uses_the_models_markers_and_logs_its_reason(folder: Path) -> None:
