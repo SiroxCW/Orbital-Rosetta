@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.pipeline.candidates import Candidate, MessageType
-from backend.pipeline.grok import Model
+from backend.pipeline.model import Model
 
 FORMULA = re.compile(r"raw(?: ([*/]) (\d+(?:\.\d+)?))?")
 CONFIDENCES = ("high", "medium", "low")

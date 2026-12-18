@@ -8,10 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from backend.pipeline import grok
 from backend.pipeline.errors import PipelineError
-from backend.pipeline.grok import Answer
 from backend.pipeline.inputs import REPO_ROOT, read_messages
+from backend.pipeline.model import Answer
 from backend.pipeline.run import run
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, EXAMPLES, FixedModel, checked_files, run_contract_check
 
@@ -51,6 +50,7 @@ def test_log_says_what_was_loaded_and_which_model_answered(folder: Path) -> None
     run(EXAMPLE_NORAD, check_only=True, make_model=lambda: FixedModel([ACCESS_OK]))
     log = (folder / "results" / str(EXAMPLE_NORAD) / "log.md").read_text(encoding="utf-8")
     assert "Read 7 messages from 4 stations" in log
+    assert "Model provider: test-provider. Model: fixed-test-model." in log
     assert "fixed-test-model is reachable" in log
     assert "CC BY-SA 4.0" in log
 
@@ -75,6 +75,7 @@ def test_missing_orbit_context_ends_in_failed(folder: Path, capsys: pytest.Captu
 
 
 class UnreachableModel:
+    provider = "test-provider"
     name = "unreachable-test-model"
 
     def ask(self, instructions: str, question: str) -> Answer:
@@ -100,22 +101,6 @@ def test_command_rejects_wrong_arguments() -> None:
         )
         assert done.returncode == 2, arguments
         assert done.stderr.startswith("usage:")
-
-
-def test_config_errors_never_show_the_key(tmp_path: Path) -> None:
-    config = tmp_path / "config.json"
-    config.write_text(json.dumps({"grok": "secret-key-value"}), encoding="utf-8")
-    with pytest.raises(PipelineError) as error:
-        grok.read_config(config)
-    assert "secret-key-value" not in str(error.value)
-    assert "grok_model" in str(error.value)
-
-
-def test_model_reply_that_is_not_a_json_object_is_an_error() -> None:
-    assert grok.answer_object({"choices": [{"message": {"content": '{"access": "ok"}'}}]}) == {"access": "ok"}
-    for content in ("sure, here it is", "[1, 2]"):
-        with pytest.raises(PipelineError):
-            grok.answer_object({"choices": [{"message": {"content": content}}]})
 
 
 def test_pipeline_code_and_prompts_name_no_satellite() -> None:

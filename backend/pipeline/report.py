@@ -61,15 +61,18 @@ def write_report(
     types: list[MessageType],
     labels: list[str],
     fields: list[dict[str, Any]],
+    model_note: str,
     decoder_note: str,
 ) -> None:
-    """`decoder_note` says whether a decoder file exists and how its test ended."""
+    """`model_note` names the model that judged. `decoder_note` says whether a decoder file exists and how its test ended."""
     lines = [
         f"# Decoding report: {satellite} ({norad})",
         "",
         f"Made {json_time(utc_now())} by Orbital Rosetta from {len(labels)} recorded messages. {DATA_CREDIT}",
         "",
         CAVEAT,
+        "",
+        f"{model_note} The model named and judged what code had measured.",
         "",
         "## Fields",
         "",

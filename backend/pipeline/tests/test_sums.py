@@ -277,6 +277,7 @@ def test_report_names_every_field_and_what_stayed_unknown(results: Path) -> None
         [message_type],
         ["len9"] * len(message_type.members),
         fields.fields,
+        model_note="Model provider: test-provider. Model: fixed-test-model.",
         decoder_note="No decoder file was written, so no decoder was tested.",
     )
     report = (results / "report.md").read_text(encoding="utf-8")
@@ -285,6 +286,7 @@ def test_report_names_every_field_and_what_stayed_unknown(results: Path) -> None
     assert "Only the satellite's team can confirm them" in report
     assert "CC BY-SA 4.0" in report
     assert "no decoder was tested" in report
+    assert "Model provider: test-provider. Model: fixed-test-model." in report
 
 
 def test_time_limit_stops_the_tests_and_says_which_were_not_run(results: Path, monkeypatch: pytest.MonkeyPatch) -> None:

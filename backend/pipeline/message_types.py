@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.pipeline.framing import Parsed
-from backend.pipeline.grok import Model
+from backend.pipeline.model import Model
 
 MARKER_SEARCH_BYTES = 8
 MARKER_MAX_VALUES = 6

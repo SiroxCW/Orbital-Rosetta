@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from backend.pipeline.grok import Answer
+from backend.pipeline.model import Answer
 from backend.pipeline.inputs import REPO_ROOT
 
 EXAMPLES = REPO_ROOT / "contracts" / "examples"
@@ -14,8 +14,9 @@ EXAMPLE_NORAD = 99999
 
 
 class FixedModel:
-    """Stands in for Grok. Gives the prepared answers in order and remembers the questions."""
+    """Stands in for the model. Gives the prepared answers in order and remembers the questions."""
 
+    provider = "test-provider"
     name = "fixed-test-model"
 
     def __init__(self, answers: list[dict[str, Any]]) -> None:

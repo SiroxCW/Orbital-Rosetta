@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from backend.pipeline.candidates import MessageType, build_type
 from backend.pipeline.framing import Parsed, parse_all
-from backend.pipeline.grok import Model
+from backend.pipeline.model import Model
 from backend.pipeline.inputs import Message
 from backend.pipeline.message_types import MIN_GROUP_SIZE, judge_markers, length_groups, type_labels
 from backend.pipeline.outputs import Log, StatusWriter
@@ -94,7 +94,7 @@ def sort_messages(messages: list[Message], model: Model, instructions: str, stat
     notes = framing_notes(parsed)
     for note in notes:
         log.note(f"{note}.")
-    status.running(3, "The Grok model is judging which bytes mark the type of a message.")
+    status.running(3, f"Model {model.name} is judging which bytes mark the type of a message.")
     markers = choose_markers(parsed, model, instructions, log)
     labels = type_labels(parsed, markers)
     status.running(3, "Finding where values start and end in each type of message.")
