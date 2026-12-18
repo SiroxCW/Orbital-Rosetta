@@ -4,8 +4,8 @@ Owner: Philipp. Format of every file this command reads and writes:
 contracts/README.md.
 
 Usage, from the repository root:
-    uv run python -m backend.pipeline 61784
-    uv run python -m backend.pipeline 61784 check
+    uv run python -m backend.pipeline <norad>
+    uv run python -m backend.pipeline <norad> check
 """
 
 import sys
