@@ -67,12 +67,12 @@ test("header and counters credit SatNOGS and count only decoded shortlist rows",
   assert.equal(fixture.selected, decoded.norad);
 });
 
-test("the directory links directly to measurements and opens both visualizations on demand", () => {
+test("the directory links to measurements and offers only the orbit forecast", () => {
   const html = page();
   assert.ok(html.includes(`href="/satellite/${decoded.norad}#data"`));
-  assert.match(html, /aria-pressed="false"[^>]*>3D satellite</);
-  assert.match(html, /aria-pressed="false"[^>]*>Orbit forecast</);
-  assert.doesNotMatch(page({ list: { ...example, satellites: [unchecked] } }), /Orbit forecast/);
+  assert.doesNotMatch(html, /3D satellite|>Orbit forecast<\/button>/);
+  assert.match(html, /Loading globe|Play forecast|No current positions/);
+  assert.doesNotMatch(page({ list: { ...example, satellites: [unchecked] } }), /Loading globe|Play forecast/);
 });
 
 test("shortlist search handles names, NORAD IDs and no matches without changing the list", () => {

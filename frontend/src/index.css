@@ -110,44 +110,6 @@
 .mission-counts > :nth-child(2) > p:first-child { color: var(--color-orchid); }
 .mission-counts > :last-child > p:first-child { color: var(--color-sunlit); }
 
-.space-stage {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  aspect-ratio: 1.78;
-  cursor: grab;
-  touch-action: none;
-  background:
-    radial-gradient(ellipse at 30% 85%, #ff865630, transparent 34%),
-    radial-gradient(ellipse at 70% 60%, #3756e440, transparent 65%);
-  mask-image: linear-gradient(90deg, transparent, black 9% 91%, transparent), linear-gradient(black 90%, transparent);
-  mask-composite: intersect;
-}
-.space-stage:active { cursor: grabbing; }
-.space-stage::before, .space-stage::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  z-index: -1;
-}
-.space-stage::before {
-  inset: 0;
-  background:
-    radial-gradient(circle at 16% 29%, #fbfcff9c .65px, transparent 1px) 0 0 / 107px 79px,
-    radial-gradient(circle at 61% 85%, #dceafe88 .6px, transparent 1px) 0 0 / 67px 111px,
-    radial-gradient(circle at 52% 45%, #bcbbed77 .5px, transparent 1px) 0 0 / 53px 43px;
-}
-.space-stage::after {
-  width: 180%;
-  height: 85%;
-  left: -35%;
-  top: 85%;
-  transform: rotate(-4deg);
-  border-radius: 50%;
-  background: radial-gradient(ellipse closest-side, var(--color-page) 64%, #162855 85%, #2364a5 94%, #87e8f4 99%, white);
-  box-shadow: 0 -2px 4px #c4f3ff, 0 -7px 20px #408aff, 0 -18px 45px #7157ff66;
-}
-
 .evidence-grid > section {
   border: 0;
   background: transparent;
