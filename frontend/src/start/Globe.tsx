@@ -69,23 +69,51 @@ export function SatelliteDots({ dots, selected, select, maps }: SceneProps & {
   ));
 }
 
+function Earth() {
+  const surface = useMemo(earth, []);
+  useEffect(() => () => surface.dispose(), [surface]);
+  return (
+    <mesh onClick={(event) => event.stopPropagation()}>
+      <sphereGeometry args={[1, 96, 64]} />
+      <meshBasicMaterial map={surface} toneMapped={false} />
+    </mesh>
+  );
+}
+
 function Scene({ dots, selected, select }: SceneProps) {
-  const maps = useMemo(() => ({
-    surface: earth(),
-    active: marker(true),
-    normal: marker(false),
-  }), []);
+  const maps = useMemo(() => ({ active: marker(true), normal: marker(false) }), []);
   useEffect(() => () => Object.values(maps).forEach((map) => map.dispose()), [maps]);
 
   return (
     <>
       <Camera focus={dots.find((dot) => dot.norad === selected) ?? dots[0]} />
-      <mesh onClick={(event) => event.stopPropagation()}>
-        <sphereGeometry args={[1, 96, 64]} />
-        <meshBasicMaterial map={maps.surface} toneMapped={false} />
-      </mesh>
+      <Earth />
       <SatelliteDots dots={dots} selected={selected} select={select} maps={maps} />
     </>
+  );
+}
+
+/** An unmarked Earth for the no-orbit state. No position can be inferred from this view. */
+export function Basemap() {
+  return (
+    <div className="globe">
+      <Canvas camera={{ fov: 40, position: [3.15, 1.65, -0.55] }} frameloop="demand" dpr={[1, 2]}>
+        <Earth />
+      </Canvas>
+      <OrbitMark />
+    </div>
+  );
+}
+
+/** A broken ellipse echoes the wordmark. It does not represent a calculated trajectory. */
+function OrbitMark() {
+  return (
+    <svg viewBox="0 0 500 500" className="orbit-mark" aria-hidden="true">
+      <g transform="rotate(-32 250 250)" fill="none">
+        <path d="M66 183 A310 83 0 1 0 434 183" stroke="var(--color-page)" strokeWidth="8" />
+        <path d="M66 183 A310 83 0 1 0 434 183" stroke="var(--color-ink)" strokeWidth="2.5" />
+      </g>
+    </svg>
   );
 }
 
@@ -100,13 +128,14 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   const current = dots.find((dot) => dot.norad === selected);
   return (
     <figure className="text-center">
-      <div className="mx-auto aspect-square max-w-md cursor-grab active:cursor-grabbing">
+      <div className="globe cursor-grab active:cursor-grabbing">
         <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
           <Scene dots={dots} selected={selected} select={select} />
         </Canvas>
+        <OrbitMark />
       </div>
       <figcaption className="space-y-1 text-sm text-muted">
-        <p className="text-ink tabular-nums">
+        <p className="text-ink font-mono">
           {current
             ? `${formatValue(degreesLat(current.latitude))}° lat · ${formatValue(degreesLong(current.longitude))}° lon · ${formatCount(Math.round(current.height))} km`
             : "No orbit position available for this satellite."}

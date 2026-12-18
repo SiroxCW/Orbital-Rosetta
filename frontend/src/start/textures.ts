@@ -18,10 +18,21 @@ function texture(width: number, height: number, draw: (context: CanvasRenderingC
 export function earth() {
   return texture(2048, 1024, (context) => {
     const { width, height } = context.canvas;
-    context.fillStyle = CHART.raised;
+    context.fillStyle = CHART.surface;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = CHART.axis;
-    context.strokeStyle = CHART.ink;
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 9;
+    const dots = tile.getContext("2d");
+    if (!dots) throw new Error("Cannot draw the map texture.");
+    dots.fillStyle = CHART.accent;
+    dots.fillRect(0, 0, 9, 9);
+    dots.fillStyle = CHART.surface;
+    dots.beginPath();
+    dots.arc(4.5, 4.5, 2.4, 0, Math.PI * 2);
+    dots.fill();
+    context.fillStyle = context.createPattern(tile, "repeat") ?? CHART.accent;
+    context.strokeStyle = CHART.accent;
+    context.lineWidth = 2.5;
     // flatLand: a coast that crosses the 180th meridian or runs around a
     // pole would otherwise be drawn as a streak across the whole texture.
     for (const polygon of flatLand()) {
@@ -36,17 +47,19 @@ export function earth() {
         context.closePath();
       }
       context.fill("evenodd");
-      context.globalAlpha = 0.4;
+      context.globalAlpha = 0.85;
       context.stroke();
       context.globalAlpha = 1;
     }
-    context.globalAlpha = 0.15;
+    context.strokeStyle = CHART.ink;
+    context.lineWidth = 1.2;
+    context.globalAlpha = 0.35;
     context.beginPath();
-    for (let x = 0; x < width; x += width / 12) {
+    for (let x = 0; x < width; x += width / 24) {
       context.moveTo(x, 0);
       context.lineTo(x, height);
     }
-    for (let y = 0; y < height; y += height / 6) {
+    for (let y = 0; y < height; y += height / 12) {
       context.moveTo(0, y);
       context.lineTo(width, y);
     }
@@ -62,8 +75,12 @@ export function marker(active: boolean) {
       context.fillStyle = color;
       context.fill();
     }
-    if (active) circle(60, CHART.ink);
-    circle(active ? 48 : 32, CHART.surface);
-    circle(active ? 36 : 23, active ? CHART.accent : CHART.ink);
+    if (active) {
+      circle(54, CHART.surface);
+      circle(49, CHART.ink);
+      circle(42, CHART.surface);
+    }
+    circle(32, CHART.surface);
+    circle(active ? 24 : 20, active ? CHART.ink : CHART.accent);
   });
 }

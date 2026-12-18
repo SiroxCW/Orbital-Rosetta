@@ -3,20 +3,21 @@
 // both files in step.
 
 export const CHART = {
-  surface: "#191919",
-  raised: "#262626",
-  line: "#303030",
-  axis: "#474747",
-  ink: "#efefef",
-  muted: "#9c9c9c",
-  accent: "#338ced",
-  sunlit: "#d28e05",
-  penumbra: "#e24d8b",
-  eclipse: "#338ced",
+  surface: "#1c1c19",
+  land: "#49473e",
+  raised: "#282824",
+  line: "#42413a",
+  axis: "#777469",
+  ink: "#f5f0e2",
+  muted: "#b8b6a9",
+  accent: "#ff8048",
+  sunlit: "#ffda70",
+  penumbra: "#d3bbab",
+  eclipse: "#82c8f4",
   /** For values whose lighting is not known. */
-  neutral: "#9c9c9c",
+  neutral: "#b8b6a9",
   /** The shade over the part of a map that has night. */
-  night: "#000000",
+  night: "#050709",
 } as const;
 
 /**
@@ -25,11 +26,11 @@ export const CHART = {
  * the two different hues, so nobody reads them as one scale.
  */
 export const RAMPS = {
-  first: ["#0e3d7e", "#338ced", "#cce3fd"],
-  second: ["#7a2e0b", "#e76624", "#fbd3bd"],
+  first: ["#20635d", "#59c4ac", "#ddfff5"],
+  second: ["#8a4128", "#ff8048", "#fff0cd"],
 } as const;
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = '"Martian", monospace';
 
 export const CHART_TEXT = { color: CHART.muted, fontFamily: FONT, fontSize: 12 } as const;
 
@@ -40,7 +41,7 @@ export function axisLook(name?: string) {
     nameLocation: "middle" as const,
     nameTextStyle: CHART_TEXT,
     axisLine: { lineStyle: { color: CHART.axis } },
-    axisTick: { show: false },
+    axisTick: { show: true, length: 5, lineStyle: { color: CHART.axis } },
     axisLabel: { ...CHART_TEXT, hideOverlap: true },
     splitLine: { lineStyle: { color: CHART.line, type: "solid" as const } },
   };
@@ -52,6 +53,8 @@ export function tooltipLook() {
     borderColor: CHART.axis,
     borderWidth: 1,
     textStyle: { color: CHART.ink, fontFamily: FONT, fontSize: 12 },
+    borderRadius: 0,
+    transitionDuration: 0,
     extraCssText: "box-shadow: none;",
   };
 }

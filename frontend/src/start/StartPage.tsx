@@ -6,14 +6,15 @@ import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc, formatUtcLongDay } from "../shared/format";
 import { useSatellites, useStatus } from "../shared/hooks";
+import { flatLand } from "../shared/land";
 import { Notice } from "../shared/Notice";
-import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
 import { Stat } from "../shared/Stat";
 import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
+const Basemap = lazy(() => import("./Globe").then(({ Basemap }) => ({ default: Basemap })));
 
 // Keep the shortlist and decode controls usable if WebGL cannot start.
 class GlobeBoundary extends Component<{ children: ReactNode }> {
@@ -25,7 +26,12 @@ class GlobeBoundary extends Component<{ children: ReactNode }> {
 
   render() {
     if (this.state.failed) {
-      return <EmptyState title="Globe unavailable">Select a satellite from the shortlist.</EmptyState>;
+      return (
+        <>
+          <EmptyMap />
+          <EmptyState title="Globe unavailable">Select a satellite from the shortlist.</EmptyState>
+        </>
+      );
     }
     return (
       <Suspense fallback={<p role="status" className="text-sm text-muted">Loading globe…</p>}>
@@ -61,69 +67,85 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
   }
 
   return (
-    <Panel
-      title={name}
-      note={`NORAD ${norad}`}
-      aside={
-        <span className="flex flex-wrap justify-end gap-2">
-          {manual && state === "decoded" && <ManualTestBadge />}
-          <StateBadge state={state} />
-        </span>
-      }
-    >
-      <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
-        <dl className="space-y-2">
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Messages</dt>
-            <dd>{formatCount(message_count)}</dd>
+    <div className="receiver">
+      <p className="instrument-label">Selected satellite</p>
+      <Panel
+        title={name}
+        note={`NORAD ${norad}`}
+        aside={
+          <span className="flex flex-wrap gap-x-4 gap-y-1">
+            {manual && state === "decoded" && <ManualTestBadge />}
+            <StateBadge state={state} />
+          </span>
+        }
+      >
+        <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
+          <dl className="readings">
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted">Messages</dt>
+              <dd>{formatCount(message_count)}</dd>
+            </div>
+            {viewable && result && (
+              <>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Source</dt>
+                  <dd>{result.source}</dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-muted">Generated</dt>
+                  <dd><time dateTime={result.generated}>{formatUtc(result.generated)}</time></dd>
+                </div>
+              </>
+            )}
+          </dl>
+          {error && <ErrorNote>{error}</ErrorNote>}
+          {state === "running" && status && <Progress status={status} />}
+          {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
+          {state === "not_decodable" && (
+            <div>
+              <p className="font-semibold">Nothing to decode</p>
+              {status?.message && <p className="mt-1 text-muted">{status.message}</p>}
+            </div>
+          )}
+          {manual && result && (
+            <Notice title={`Manual test from ${formatUtcLongDay(result.generated)}`}>
+              Made by hand, not by a run of this app.
+            </Notice>
+          )}
+          <div className="flex flex-wrap gap-2 [&>*]:grow">
+            {canStart && (
+              <Button variant="primary" onClick={start} disabled={!status && !error}>
+                {state === "failed" ? "Try again" : "Decode"}
+              </Button>
+            )}
+            {viewable && (
+              <ButtonLink variant={canStart ? "secondary" : "primary"} to={`/satellite/${norad}`}>
+                View data
+              </ButtonLink>
+            )}
+            {state === "decoded" && (
+              <Button onClick={start} disabled={!status && !error}>Run again</Button>
+            )}
+            {state === "not_decodable" && !viewable && (
+              <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
+            )}
           </div>
-          {viewable && result && (
-            <>
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted">Source</dt>
-                <dd>{result.source}</dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-muted">Generated</dt>
-                <dd><time dateTime={result.generated}>{formatUtc(result.generated)}</time></dd>
-              </div>
-            </>
-          )}
-        </dl>
-        {error && <ErrorNote>{error}</ErrorNote>}
-        {state === "running" && status && <Progress status={status} />}
-        {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
-        {state === "not_decodable" && (
-          <div>
-            <p className="font-semibold">Nothing to decode</p>
-            {status?.message && <p className="mt-1 text-muted">{status.message}</p>}
-          </div>
-        )}
-        {manual && result && (
-          <Notice title={`Manual test from ${formatUtcLongDay(result.generated)}`}>
-            Made by hand, not by a run of this app.
-          </Notice>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {canStart && (
-            <Button variant="primary" onClick={start} disabled={!status && !error}>
-              {state === "failed" ? "Try again" : "Decode"}
-            </Button>
-          )}
-          {viewable && (
-            <ButtonLink variant={canStart ? "secondary" : "primary"} to={`/satellite/${norad}`}>
-              View data
-            </ButtonLink>
-          )}
-          {state === "decoded" && (
-            <Button onClick={start} disabled={!status && !error}>Run again</Button>
-          )}
-          {state === "not_decodable" && !viewable && (
-            <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
-          )}
         </div>
-      </div>
-    </Panel>
+      </Panel>
+    </div>
+  );
+}
+
+/** An unmarked basemap keeps the position display in place without implying a location. */
+function EmptyMap() {
+  return (
+    <svg className="map-frame w-full" viewBox="0 0 360 180" aria-hidden="true">
+      <g transform="translate(180 90) scale(1 -1)" fill="var(--color-line)" stroke="var(--color-axis)" strokeWidth="0.35">
+        {flatLand().map((polygon, index) => (
+          <path key={index} fillRule="evenodd" d={polygon.map((ring) => `M${ring.join("L")}Z`).join("")} />
+        ))}
+      </g>
+    </svg>
   );
 }
 
@@ -138,8 +160,7 @@ export function StartPage() {
   const source = "SatNOGS · 15 December 2026";
   return (
     <>
-      <PageHeader title="Satellites" subtitle="Select a satellite to decode its messages or view its data." />
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="desk-heading">
         <Stat value={formatCount(1764)} label="Sending messages" note={source} />
         <Stat value={formatCount(210)} label="Already readable" note={source} />
         <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />
@@ -150,27 +171,28 @@ export function StartPage() {
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-      <div className={current ? "grid items-start gap-4 md:grid-cols-2 lg:grid-cols-[1fr_1.3fr_1fr]" : ""}>
-        <div className="min-w-0 md:row-span-2">
+      <div className={current ? "desk" : ""}>
+        {!current && <h1>Satellites</h1>}
+        <div className="shortlist">
           <Panel title="Shortlist">
             {!list && !error && <p role="status" className="text-sm text-muted">Loading shortlist…</p>}
             {!current && (list || error) && (
               <EmptyState>{error ? "The shortlist is unavailable." : "No satellites are on the shortlist."}</EmptyState>
             )}
-            <ul className="space-y-2">
+            <ul>
               {satellites.map((satellite) => (
                 <li key={satellite.norad}>
                   <button
                     type="button"
                     aria-pressed={satellite.norad === current?.norad}
-                    className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left text-sm text-ink hover:border-axis hover:bg-raised aria-pressed:border-accent aria-pressed:bg-raised"
+                    className="satellite-row"
                     onClick={() => select(satellite.norad)}
                   >
-                    <span className="wrap-anywhere">
+                    <span className="identity">
                       <span className="block font-semibold">{satellite.name}</span>
-                      <span className="text-xs text-muted">NORAD {satellite.norad}</span>
+                      <span className="font-mono text-xs text-muted"><span className="sr-only">NORAD </span>{satellite.norad}</span>
                     </span>
-                    <span className="flex flex-wrap justify-end gap-2">
+                    <span className="flex flex-wrap gap-x-4 gap-y-1">
                       {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
                       <StateBadge state={satellite.state} />
                     </span>
@@ -182,16 +204,19 @@ export function StartPage() {
         </div>
         {current && (
           <>
-            <div className="min-w-0 max-lg:order-last">
-              <Panel title="Satellite positions">
-                {satellites.some((satellite) => satellite.tle) ? (
-                  <GlobeBoundary>
-                    <Globe satellites={satellites} selected={current.norad} select={select} />
-                  </GlobeBoundary>
-                ) : (
-                  <EmptyState>No orbit records are available for the shortlist.</EmptyState>
-                )}
-              </Panel>
+            <div className="scope">
+              <h1>Satellites</h1>
+              {satellites.some((satellite) => satellite.tle) ? (
+                <GlobeBoundary>
+                  <Globe satellites={satellites} selected={current.norad} select={select} />
+                </GlobeBoundary>
+              ) : (
+                <figure>
+                  <GlobeBoundary><Basemap /></GlobeBoundary>
+                  <figcaption className="text-muted">No orbit records are available for the shortlist.</figcaption>
+                </figure>
+              )}
+              <span className="instrument-label scope-id">NORAD {current.norad}</span>
             </div>
             <SatelliteCard key={current.norad} satellite={current} reload={reload} />
           </>

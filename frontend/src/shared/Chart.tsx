@@ -41,8 +41,8 @@ interface ChartProps {
   option: EChartsOption;
   /** What the chart shows, in one sentence, for people who cannot see it. */
   label: string;
-  /** Height in pixels. The width follows the surrounding box. */
-  height?: number;
+  /** Height in pixels or a CSS length. The width follows the surrounding box. */
+  height?: number | string;
   /** Width divided by height, instead of a fixed height. A world map has 2. */
   aspect?: number;
 }
@@ -69,7 +69,7 @@ export function Chart({ option, label, height = 320, aspect }: ChartProps) {
 
   useEffect(() => {
     // notMerge: a new option replaces the old one, so no series is left over.
-    chart.current?.setOption(option, { notMerge: true });
+    chart.current?.setOption({ ...option, animation: false }, { notMerge: true });
   }, [option]);
 
   const size = aspect === undefined ? { height } : { aspectRatio: aspect };

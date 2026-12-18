@@ -30,7 +30,7 @@ export function Th({ children, numeric = false }: CellProps) {
 
 export function Td({ children, numeric = false }: CellProps) {
   return (
-    <td className={`border-b border-line px-3 py-2 align-top ${numeric ? "text-right tabular-nums" : ""}`}>
+    <td className={`border-b border-line px-3 py-4 align-top ${numeric ? "text-right font-mono" : ""}`}>
       {children}
     </td>
   );
