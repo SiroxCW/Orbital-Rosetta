@@ -116,3 +116,12 @@ def test_model_reply_that_is_not_a_json_object_is_an_error() -> None:
     for content in ("sure, here it is", "[1, 2]"):
         with pytest.raises(PipelineError):
             grok.answer_object({"choices": [{"message": {"content": content}}]})
+
+
+def test_pipeline_code_and_prompts_name_no_satellite() -> None:
+    # The pipeline has to find positions, lengths and names in the data at runtime. This catches
+    # only the plainest slip: the name or number of the satellite the pipeline was developed on.
+    folder = Path(__file__).resolve().parents[1]
+    for path in folder.glob("*.py"):
+        text = path.read_text(encoding="utf-8").lower()
+        assert "samsat" not in text and "61784" not in text, path.name

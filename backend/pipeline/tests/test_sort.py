@@ -77,8 +77,8 @@ def test_same_message_with_and_without_checksum_is_a_duplicate() -> None:
 def two_layouts(count: int) -> list[Message]:
     """Messages of one length whose first byte is 1 or 2, plus a few short ones and one text."""
     messages = [message(row, bytes([1 + row % 2, row % 256]) + bytes(6)) for row in range(count)]
-    messages.append(message(count, b"HELLO WORLD"))
-    messages.append(Message(count + 1, b"Error_CRC", "TEST", START, {"time_quality": "ok", "rx_illum": "sunlit"}))
+    messages.append(message(count, b"BEACON TEXT"))
+    messages.append(Message(count + 1, b"TEXT ONLY", "TEST", START, {"time_quality": "ok", "rx_illum": "sunlit"}))
     return messages
 
 

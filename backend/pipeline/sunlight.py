@@ -26,12 +26,10 @@ DESCRIPTION = (
     "shadow. Known patterns: high in sunlight and near zero in shadow is a solar panel current or "
     "power. A few percent lower in shadow than in sunlight is a battery or bus voltage. A value that "
     "is only somewhat higher in sunlight may be a temperature or a light sensor. Higher in shadow "
-    "can be a heater or a battery discharge current. A signed value that is negative in shadow and "
-    "zero or positive in sunlight can be a battery current: discharging in shadow, charging or idle "
-    "in sunlight. A value that holds one fixed number in shadow "
-    "and changes in sunlight needs the Sun to be measured, such as a sun sensor reading or a Sun "
-    "direction. When that fixed number lies far outside the sunlit range, it may be a marker for 'no "
-    "reading'. `share_of_shadow_values_near_zero`, the fixed number and the two medians tell these "
+    "can be a heater or a battery discharge current. Some findings carry `fixed_number`: the value "
+    "holds exactly that number in one lighting and other numbers in the other. That shows that the "
+    "value depends on the lighting. It does not show what the value measures. "
+    "`share_of_shadow_values_near_zero`, the fixed number and the two medians tell the patterns "
     "apart. If they do not, say so in the note and lower the confidence."
 )
 MIN_DISTINCT = 8
