@@ -144,8 +144,29 @@ def build_type(label: str, members: list[Parsed]) -> MessageType:
     return MessageType(label=label, length=length, members=ordered, candidates=find_candidates(ordered, length))
 
 
+def kind_width(kind: str) -> int:
+    """Bytes of a reading named like `u8`, `i16 LE` or `u32 BE`."""
+    return int(kind[1:].split()[0]) // 8
+
+
 def decode(payload: bytes, offset: int, kind: str) -> int:
-    """The raw value of one reading in one payload. `kind` is a name like `u8`, `i16 LE` or `u16 BE`."""
-    width = 1 if kind.endswith("8") else 2
+    """The raw value of one reading in one payload."""
     byte_order = "big" if kind.endswith("BE") else "little"
-    return int.from_bytes(payload[offset : offset + width], byte_order, signed=kind.startswith("i"))
+    return int.from_bytes(payload[offset : offset + kind_width(kind)], byte_order, signed=kind.startswith("i"))
+
+
+def wide_candidate(members: list[Parsed], offset: int, width: int, byte_order: str) -> Candidate:
+    """An unsigned reading of 3 or 4 bytes, for counters that outgrow two bytes."""
+    name = f"u{8 * width} {'BE' if byte_order == 'big' else 'LE'}"
+    values = [int.from_bytes(parsed.payload[offset : offset + width], byte_order) for parsed in members]
+    low, high = span(values)
+    return Candidate(
+        offset=offset,
+        kind=name,
+        width=width,
+        values=values,
+        distinct=len(set(values)),
+        low=low,
+        high=high,
+        roughness=roughness(values, neighbour_pairs(members), low, high),
+    )

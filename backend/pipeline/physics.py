@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from backend.pipeline.candidates import MessageType
+from backend.pipeline.clocks import DESCRIPTION as CLOCK_DESCRIPTION
+from backend.pipeline.clocks import clock_findings
 from backend.pipeline.findings import Finding, Judgment, formula_factor, judge, to_field
 from backend.pipeline.grok import Model
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
@@ -19,6 +21,7 @@ DEFAULT_MINUTES = 10.0
 TESTS: list[tuple[str, str, Callable[[MessageType], list[Finding]]]] = [
     ("values that add up", SUM_DESCRIPTION, sum_findings),
     ("values that follow sunlight and shadow", SUNLIGHT_DESCRIPTION, sunlight_findings),
+    ("values that count up at a steady rate", CLOCK_DESCRIPTION, clock_findings),
 ]
 
 
