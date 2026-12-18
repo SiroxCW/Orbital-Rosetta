@@ -8,6 +8,7 @@ import csv
 import io
 import math
 from collections.abc import Callable
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from backend.api.errors import ApiError
 from backend.api.runs import Runs
 from backend.api.satellites import list_entry, read_own_json, read_satellite, shortlist_entries
 from backend.api.settings import Settings
+from backend.api.sun import subsolar_point
+from backend.check.checks import csv_time
 
 Column = list[float | int | str | None]
 Table = dict[str, Column]
@@ -93,8 +96,32 @@ def decoded_answer(settings: Settings, norad: int) -> dict[str, Any]:
     return table_answer(existing(result_file(settings, norad, "decoded.csv"), "decoded.csv"))
 
 
+def sun_positions(path: Path, times: Column) -> dict[str, list[float]]:
+    """Where the sun stood over the Earth at each receive time."""
+    latitudes: list[float] = []
+    longitudes: list[float] = []
+    for row, text in enumerate(times):
+        moment = csv_time(text) if isinstance(text, str) else None
+        if moment is None:
+            raise ApiError(500, f"{path.name}, row {row}: frame_utc {text!r} is not a UTC time.")
+        latitude, longitude = subsolar_point(moment.replace(tzinfo=UTC))
+        latitudes.append(round(latitude, 2))
+        longitudes.append(round(longitude, 2))
+    return {"lat": latitudes, "lon": longitudes}
+
+
+def read_orbit(path: Path) -> dict[str, Any]:
+    table = read_table(path)
+    if "frame_utc" not in table:
+        raise ApiError(500, f"{path.name} has no column frame_utc.")
+    times = table["frame_utc"]
+    return {"row_count": len(times), "columns": table, "sun": sun_positions(path, times)}
+
+
 def orbit_answer(settings: Settings, norad: int) -> dict[str, Any]:
-    return table_answer(existing(data_file(settings, norad, "orbit_context.csv"), "orbit_context.csv"))
+    """orbit_context.csv, and for the day and night shading the sun's position per row."""
+    path = existing(data_file(settings, norad, "orbit_context.csv"), "orbit_context.csv")
+    return cached(path, read_orbit)
 
 
 # --- single messages ---------------------------------------------------------

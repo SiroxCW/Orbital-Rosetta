@@ -10,10 +10,11 @@ import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
 import { StateBadge } from "../shared/StateBadge";
-import { decoderAddress, getDecoded } from "./api";
+import { decoderAddress, getDecoded, getOrbit } from "./api";
 import type { Detail } from "./api";
 import { FieldTable } from "./FieldTable";
 import { useDetail, useLoaded } from "./hooks";
+import { OrbitReplay } from "./OrbitReplay";
 import { SumEvidence } from "./SumEvidence";
 import { SunlightEvidence } from "./SunlightEvidence";
 import { TextPanel } from "./TextPanel";
@@ -71,6 +72,8 @@ function SatelliteDetail({ norad }: { norad: number }) {
 
       <DecodedCharts norad={norad} detail={detail} />
 
+      <OrbitViews norad={norad} detail={detail} />
+
       <TextPanel
         norad={norad}
         what="report"
@@ -100,6 +103,28 @@ function SatelliteDetail({ norad }: { norad: number }) {
         )}
       </Panel>
     </div>
+  );
+}
+
+/** The views that are drawn from orbit_context.csv. They need no decoded values. */
+function OrbitViews({ norad, detail }: { norad: number; detail: Detail }) {
+  const wanted = detail.has.orbit;
+  // The file is written anew when messages were downloaded again. It is
+  // complete when the run has moved on from the orbit stage.
+  const orbit = useLoaded(wanted ? (signal) => getOrbit(norad, signal) : null, [
+    norad,
+    wanted,
+    detail.satellite.message_count,
+    detail.status.stage,
+  ]);
+  if (orbit.error !== null) {
+    return <ErrorNote>{orbit.error}</ErrorNote>;
+  }
+  return (
+    <OrbitReplay
+      table={orbit.value}
+      missing={wanted ? null : "The positions of this satellite have not been calculated yet."}
+    />
   );
 }
 

@@ -53,6 +53,12 @@ export interface Table {
   columns: Record<string, Cell[]>;
 }
 
+/** orbit_context.csv, with the sun's position at the receive time of every row. */
+export interface OrbitTable extends Table {
+  /** The point on the ground that had the sun straight overhead, in degrees. */
+  sun: { lat: number[]; lon: number[] };
+}
+
 /** One message as it was received. */
 export interface Frame {
   row: number;
@@ -70,7 +76,7 @@ export function getDecoded(norad: number, signal?: AbortSignal): Promise<Table> 
   return call("GET", `/satellites/${norad}/decoded`, signal);
 }
 
-export function getOrbit(norad: number, signal?: AbortSignal): Promise<Table> {
+export function getOrbit(norad: number, signal?: AbortSignal): Promise<OrbitTable> {
   return call("GET", `/satellites/${norad}/orbit`, signal);
 }
 
