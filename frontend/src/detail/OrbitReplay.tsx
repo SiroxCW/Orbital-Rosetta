@@ -183,7 +183,13 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
   const [map, setMap] = useState(false);
   // The file can shrink between two loads, for example after a new download.
   const index = Math.min(chosen, last);
+  const byFrame = useMemo(() => new Map(track.row.map((frame, i) => [frame, i])), [track]);
   const chart = useMemo(() => map ? option(track, index) : null, [map, track, index]);
+
+  function seek(at: number) {
+    setPlaying(false);
+    setChosen(Math.min(last, Math.max(0, at)));
+  }
 
   useEffect(() => {
     if (!playing) {
@@ -192,7 +198,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
     const step = Math.max(1, Math.ceil(track.count / REPLAY_TICKS));
     const timer = window.setInterval(() => {
       setChosen((current) => Math.min(last, Math.min(current, last) + step));
-    }, Math.min(1200, Math.max(150, 60_000 / track.count)) / speed);
+    }, Math.min(600, Math.max(100, 30_000 / track.count)) / speed);
     return () => window.clearInterval(timer);
   }, [playing, track.count, last, speed]);
 
@@ -221,20 +227,24 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
         </span>
       </div>
       {fields !== null && decoded !== null && (
-        <ReplayPlot fields={fields} table={decoded} time={track.time[index]} frame={track.row[index]} />
+        <ReplayPlot fields={fields} table={decoded} time={track.time[index]} frame={track.row[index]}
+          seekFrame={(row) => {
+            const at = byFrame.get(row);
+            if (at !== undefined) seek(at);
+          }} />
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button disabled={index === 0} onClick={() => { setPlaying(false); setChosen(index - 1); }}>
+        <Button disabled={index === 0} onClick={() => seek(index - 1)}>
           Previous
         </Button>
         {playing ? (
-          <Button onClick={() => setPlaying(false)}>Pause</Button>
+          <Button variant="primary" onClick={() => setPlaying(false)}>Pause</Button>
         ) : (
           <Button variant="primary" onClick={play} disabled={last === 0}>
             {index === last ? "Replay" : "Play"}
           </Button>
         )}
-        <Button disabled={index === last} onClick={() => { setPlaying(false); setChosen(index + 1); }}>
+        <Button disabled={index === last} onClick={() => seek(index + 1)}>
           Next
         </Button>
         <Button onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}>{speed}×</Button>
@@ -244,20 +254,16 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
           min={0}
           max={last}
           value={index}
-          onChange={(event) => {
-            setPlaying(false);
-            setChosen(Number(event.target.value));
-          }}
+          onChange={(event) => seek(event.target.valueAsNumber)}
           aria-label="Message received at"
           aria-valuetext={formatUtc(track.timeText[index])}
         />
         <span className="font-mono text-sm sm:ml-auto">{formatUtc(track.timeText[index])}</span>
       </div>
-      <p className="mt-3 text-sm">
-        Message {formatCount(index + 1)} of {formatCount(track.count)} (row {formatCount(track.row[index])}):{" "}
-        {light?.name.toLowerCase() ?? "lighting not known"}
-        {height !== null && `, ${formatValue(height, 0)} km above the ground`}
-        {track.observer[index] !== null && `, heard by ${track.observer[index]}`}.
+      <p className="mt-3 text-sm text-muted tabular-nums">
+        Row {formatCount(track.row[index])} · {light?.name ?? "Lighting unknown"}
+        {height !== null && ` · ${formatValue(height, 0)} km altitude`}
+        {track.observer[index] !== null && ` · ${track.observer[index]}`}
       </p>
       {track.bad > 0 && <p className="mt-2 text-xs text-muted">
         {formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.

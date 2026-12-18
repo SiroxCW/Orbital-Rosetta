@@ -177,7 +177,7 @@ export function Timeline({ fields, table }: TimelineProps) {
       }
     >
       <LightLegend />
-      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
         {columns.map((info) => (
           <FieldChart key={info.column} table={table} info={info} days={days} />
         ))}

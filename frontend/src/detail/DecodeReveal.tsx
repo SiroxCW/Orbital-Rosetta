@@ -196,7 +196,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
         </div>
       }
     >
-      <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-6 xl:grid-cols-2">
         {frame.error !== null ? (
           <ErrorNote>{frame.error}</ErrorNote>
         ) : frame.value === null ? (

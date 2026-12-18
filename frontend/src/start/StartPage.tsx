@@ -54,9 +54,13 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
             <dd className="text-ink tabular-nums">{formatCount(message_count)}</dd>
           </dl>
         </div>
-        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           {viewable && result && (
             <>
+              <div className="flex gap-2">
+                <dt className="text-muted">Fields</dt>
+                <dd>{formatCount(result.field_count)}</dd>
+              </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Source</dt>
                 <dd>{result.source}</dd>
@@ -68,6 +72,9 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
             </>
           )}
         </dl>
+        {viewable && satellite.last_message_utc && (
+          <p className="text-sm text-muted">Last reception · {formatUtc(satellite.last_message_utc)}</p>
+        )}
         {error && <ErrorNote>{error}</ErrorNote>}
         {state === "running" && status && <Progress status={status} />}
         {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
@@ -135,7 +142,7 @@ export function StartPage() {
         </div>
       )}
       <div className={current ? "grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : ""}>
-        <div className="min-w-0 space-y-6">
+        <div className="contents md:block md:min-w-0 md:space-y-6">
           {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
             next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
           <Panel title="Shortlist" aside={list && (
@@ -163,7 +170,7 @@ export function StartPage() {
               />
             )}
             {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
-            <ul className="max-h-44 divide-y divide-line overflow-y-auto">
+            <ul className="max-h-60 divide-y divide-line overflow-y-auto">
               {matches.map((satellite) => (
                 <li key={satellite.norad}>
                   <button
@@ -174,7 +181,9 @@ export function StartPage() {
                   >
                     <span className="wrap-anywhere">
                       <span className="block font-semibold">{satellite.name}</span>
-                      <span className="text-xs text-muted">NORAD {satellite.norad}</span>
+                      <span className="text-xs text-muted">NORAD {satellite.norad}
+                        {satellite.message_count !== null && ` · ${formatCount(satellite.message_count)} messages`}
+                      </span>
                     </span>
                     <span className="flex flex-wrap justify-end gap-2">
                       {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
@@ -187,7 +196,7 @@ export function StartPage() {
           </Panel>
         </div>
         {current && (
-          <section className="min-w-0" aria-label="Satellite positions">
+          <section className="min-w-0 max-md:order-[-1]" aria-label="Satellite positions">
             {satellites.some((satellite) => satellite.tle) ? (
               <GlobeBoundary>
                 <Globe satellites={satellites} selected={current.norad} select={select} />

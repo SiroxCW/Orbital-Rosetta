@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { degreesLat, degreesLong } from "satellite.js";
 
 import EarthScene from "../shared/EarthScene";
@@ -18,6 +18,7 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   const [start, setStart] = useState(() => new Date());
   const [minutes, setMinutes] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const playFrom = useRef(0);
   const [center, setCenter] = useState(0);
   const live = !playing && minutes === 0;
   useEffect(() => {
@@ -28,13 +29,25 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   }, [live]);
   useEffect(() => {
     if (!playing) return;
-    if (minutes >= FORECAST_MINUTES) {
-      setPlaying(false);
-      return;
+    const startTime = performance.now();
+    let id: number;
+    let last = -Infinity;
+    function tick(now: number) {
+      // Keep the 120× forecast tied to elapsed time without propagating every display frame.
+      if (now - last >= 32) {
+        last = now;
+        const next = Math.min(FORECAST_MINUTES, playFrom.current + Math.max(0, now - startTime) / 500);
+        setMinutes(next);
+        if (next === FORECAST_MINUTES) {
+          setPlaying(false);
+          return;
+        }
+      }
+      id = requestAnimationFrame(tick);
     }
-    const timer = setTimeout(() => setMinutes(minutes + 0.25), 125);
-    return () => clearTimeout(timer);
-  }, [minutes, playing]);
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
   const satellite = satellites.find((item) => item.norad === selected);
   const track = useMemo(() => forecast(satellite?.tle ?? null, start), [satellite?.tle, start]);
   const time = useMemo(() => forecastTime(start, minutes), [start, minutes]);
@@ -58,14 +71,14 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
             <div><dt>Altitude</dt><dd className="text-ink">{formatCount(Math.round(current.height))} km</dd></div>
           </dl>
         ) : <p>No orbit position available for this satellite.</p>}
-        <p>Estimated from orbit records. Drag to rotate or select a dot.</p>
+        <p className="text-xs">Orbit estimates · Drag to rotate or select a dot</p>
         <label className="mt-3 block">
-          <span className="flex justify-between text-xs">
-            <span>Forecast · +{Math.floor(minutes)} min {(minutes % 1) * 60} s</span>
+          <span className="flex justify-between font-mono text-xs">
+            <span>Forecast · +{Math.floor(minutes)} min {Math.floor((minutes % 1) * 60)} s</span>
             <span>+{FORECAST_MINUTES} min</span>
           </span>
-          <input type="range" min={0} max={FORECAST_MINUTES} step={0.25} value={minutes}
-            aria-valuetext={`${minutes} minutes ahead`} className="w-full cursor-pointer accent-accent"
+          <input type="range" min={0} max={FORECAST_MINUTES} step={0.01} value={minutes}
+            aria-valuetext={`${formatValue(minutes)} minutes ahead`} className="h-6 w-full cursor-pointer accent-accent"
             onChange={(event) => {
               setPlaying(false);
               setMinutes(event.target.valueAsNumber);
@@ -74,7 +87,7 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
         </label>
         <div className="flex flex-wrap justify-center gap-2">
           <Button onClick={() => {
-            if (minutes >= FORECAST_MINUTES) setMinutes(0);
+            playFrom.current = minutes >= FORECAST_MINUTES ? 0 : minutes;
             setPlaying(!playing);
           }}>{playing ? "Pause" : minutes === FORECAST_MINUTES ? "Replay" : "Play forecast"}</Button>
           <Button disabled={live} onClick={() => { setPlaying(false); setMinutes(0); }}>Back to now</Button>

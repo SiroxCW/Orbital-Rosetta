@@ -81,6 +81,11 @@
   }
 }
 
+.mission {
+  min-width: 0;
+  order: -2;
+}
+
 .mission h1 {
   font-size: clamp(2.25rem, 4.3vw, 4rem);
   letter-spacing: -.055em;
@@ -89,7 +94,7 @@
 }
 
 .earth-view {
-  background: radial-gradient(circle closest-side, transparent 72%, color-mix(in srgb, var(--color-accent) 20%, transparent) 79%, transparent 100%);
+  background: radial-gradient(circle closest-side, transparent 73%, color-mix(in srgb, var(--color-accent-strong) 44%, transparent) 79%, color-mix(in srgb, var(--color-accent) 12%, transparent) 84%, transparent 100%);
   cursor: grab;
 }
 
