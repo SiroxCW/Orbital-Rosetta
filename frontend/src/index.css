@@ -54,7 +54,7 @@
 }
 
 @layer components {
-  .shell { width: min(94%, 1840px); margin-inline: auto; }
+  .shell { width: min(92%, 1640px); margin-inline: auto; }
   .instrument-label, th {
     font: 400 0.8125rem/1.4 var(--font-mono);
     text-transform: uppercase;
@@ -68,7 +68,7 @@
     height: 0.16rem;
     background: var(--color-accent);
   }
-  .instrument-panel { min-width: 0; border-top: 1px solid var(--color-axis); padding-block: 1rem; }
+  .instrument-panel { min-width: 0; border-top: 1px solid var(--color-axis); padding-block: 1.4rem; }
   .panel-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem; }
   .map-frame {
     background-color: var(--color-surface);
@@ -80,11 +80,11 @@
 }
 
 .wordmark, h1, .readout {
-  font: 400 clamp(2.4rem,4vw,4.6rem)/1.08 Anton, sans-serif;
+  font: 400 clamp(2rem,3.2vw,3.7rem)/1.08 Anton, sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.006em;
 }
-.wordmark { display: flex; gap: .65rem; align-items: center; font-size: 1.65rem; }
+.wordmark { display: flex; gap: .65rem; align-items: center; font-size: 1.4rem; }
 header .shell::after {
   content: "";
   flex: 1;
@@ -95,12 +95,12 @@ header .shell::after {
 }
 header .shell > :nth-child(2) { order: 2; }
 .home { flex: 1; display: flex; flex-direction: column; }
-.desk-heading { display: grid; grid-template-columns: repeat(3, 1fr); padding: clamp(14px,2.1vh,28px) 0; border-bottom: 2px solid var(--color-ink); }
+.desk-heading { display: grid; grid-template-columns: repeat(3, 1fr); padding: clamp(16px,2.6vh,32px) 0; border-bottom: 2px solid var(--color-ink); }
 .counter { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .2rem 1.2vw; }
 .counter + .counter { padding-left: 3vw; border-left: 1px solid var(--color-axis); }
-.counter .readout { grid-row: span 2; font-size: clamp(3.2rem,5.3vw,6.6rem); letter-spacing: .018em; }
+.counter .readout { grid-row: span 2; font-size: clamp(2.6rem,4.1vw,5.1rem); letter-spacing: .018em; }
 .counter:last-child .readout { color: var(--color-accent); }
-.counter-label { align-self: end; font-size: clamp(1rem,1.4vw,1.7rem); font-weight: 600; line-height: 1.12; }
+.counter-label { align-self: end; font-size: clamp(.95rem,1.15vw,1.35rem); font-weight: 600; line-height: 1.12; }
 .counter-source { color: var(--color-muted); font: 400 clamp(.65rem,.82vw,.9rem)/1.6 var(--font-mono); align-self: start; }
 /* Keep the shortlist under the pointer when the next satellite has fewer readings. */
 .desk { flex: 1; display: grid; grid-template-columns: minmax(0, 1.56fr) minmax(450px, 1fr); grid-template-rows: 1fr auto; }
@@ -127,10 +127,10 @@ header .shell > :nth-child(2) { order: 2; }
 .scope::before { inset: 12% 0; background: repeating-linear-gradient(0deg,var(--color-axis) 0 1px, transparent 1px 12px) left center / 8px 100% no-repeat; }
 .scope::after { inset: 0 0 0 auto; width: 10px; background: repeating-linear-gradient(0deg,var(--color-axis) 0 1px, transparent 1px 12px); }
 .scope h1, .scope-id { position: absolute; top: 1.25rem; left: 0; }
-.scope h1 { font-size: clamp(1.7rem,2.2vw,3rem); }
+.scope h1 { font-size: clamp(1.45rem,1.8vw,2.4rem); }
 .scope-id { top: auto; bottom: 1.25rem; font-size: .73rem; }
 .scope figure { width: 100%; }
-.globe { position: relative; margin-inline: auto; width: min(78%, max(405px, 100vh - 270px)); aspect-ratio: 1; }
+.globe { position: relative; margin-inline: auto; width: min(70%, max(380px, 100vh - 330px)); aspect-ratio: 1; }
 .globe::before, .globe::after { content: ""; position: absolute; pointer-events: none; border-radius: 50%; }
 .globe::before { inset: 9.9%; border: 1px solid var(--color-accent); }
 .globe::after {
@@ -144,7 +144,7 @@ header .shell > :nth-child(2) { order: 2; }
 .shortlist, .receiver { grid-column: 2; min-width: 0; padding: clamp(15px,2.4vh,30px) 0 0 2vw; }
 .receiver { grid-row: 1; }
 .receiver .instrument-label, .shortlist .panel-title { font: 400 .72rem/1.3 var(--font-mono); color: var(--color-accent); letter-spacing: .12em; text-transform: uppercase; }
-.receiver .panel-title { grid-column: 1 / 3; font-size: clamp(2.2rem,3.55vw,4.4rem); line-height: 1.15; overflow-wrap: anywhere; }
+.receiver .panel-title { grid-column: 1 / 3; font-size: clamp(1.85rem,2.8vw,3.4rem); line-height: 1.15; overflow-wrap: anywhere; }
 .receiver .panel-heading { display: grid; gap: .3rem; margin: .55rem 0 .45rem; }
 .receiver .panel-heading > div { display: contents; }
 .receiver .panel-heading > div p { grid-area: 2 / 1; font: .78rem var(--font-mono); margin: 0; color: var(--color-muted); }
@@ -154,14 +154,14 @@ header .shell > :nth-child(2) { order: 2; }
 .readings dd { font-size: .8rem; }
 .receiver [role=note] { padding: .45rem .8rem; }
 .receiver [role=note] .mt-1 { margin-top: 0; }
-.instrument-action { font: 400 1.12rem Anton, sans-serif; text-transform: uppercase; letter-spacing: .045em; }
+.instrument-action { font: 400 1rem Anton, sans-serif; text-transform: uppercase; letter-spacing: .045em; }
 .receiver a::after { content: "↗"; font: 1rem var(--font-mono); }
 .shortlist { grid-row: 2; padding-top: 1vh; padding-bottom: .8rem; }
 .shortlist .panel-heading { border-top: 1px solid var(--color-axis); padding: .65rem 0; margin: 0; align-items: center; }
 .shortlist .panel-heading::after { content: ""; flex: 1; height: 6px; background: repeating-linear-gradient(90deg,var(--color-axis) 0 1px,transparent 1px 9px); }
 .satellite-row, .identity { display: flex; align-items: center; gap: .75rem; }
 .identity { flex-direction: row-reverse; text-align: left; }
-.satellite-row { width: 100%; justify-content: space-between; padding: .32rem .55rem; border-top: 1px solid var(--color-line); }
+.satellite-row { width: 100%; justify-content: space-between; padding: .45rem .6rem; border-top: 1px solid var(--color-line); }
 .satellite-row:hover { background: var(--color-raised); }
 .satellite-row[aria-pressed=true] { background: var(--color-accent); color: var(--color-page); }
 .satellite-row[aria-pressed=true] span { color: inherit; }
@@ -169,7 +169,7 @@ header .shell > :nth-child(2) { order: 2; }
 .satellite-row .font-mono, .receiver .panel-heading span { font-size: .68rem; }
 footer .shell { padding: .65rem 0; font-size: .69rem; }
 @media (min-width: 1500px) {
-  html { font-size: 18px; }
+  html { font-size: 16.5px; }
   .satellite-row { padding-block: .62rem; }
   .receiver .panel-heading { margin-block: .9rem; }
   .readings > div { padding-block: .46rem; }
@@ -214,20 +214,20 @@ footer .shell { padding: .65rem 0; font-size: .69rem; }
 
 /* Satellite analysis */
 .panel-title, .view-button, .run-controls button {
-  font: 400 clamp(1.45rem, 2.15vw, 2.3rem)/1.15 Anton, sans-serif;
+  font: 400 clamp(1.25rem, 1.7vw, 1.85rem)/1.15 Anton, sans-serif;
   letter-spacing: .018em;
   text-transform: uppercase;
 }
-.satellite-detail { display: flex; flex-direction: column; gap: .9rem; }
+.satellite-detail { display: flex; flex-direction: column; gap: 1.5rem; }
 .satellite-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 1.6vw; }
 .satellite-heading > :first-child { flex: 1 1 33rem; }
-.satellite-heading h1 { font-size: clamp(2.2rem,4.4vw,5.6rem); letter-spacing: .009em; }
+.satellite-heading h1 { font-size: clamp(1.9rem,3.4vw,4.2rem); letter-spacing: .009em; }
 .satellite-heading .font-mono { font-size: clamp(.69rem,.88vw,.86rem); }
 .satellite-heading .run-controls { display: grid; justify-items: end; gap: .6rem; padding-left: 2vw; border-left: 1px solid var(--color-axis); }
 .run-controls button { font-size: 1rem; min-height: 2.15rem; padding: .3rem 1.3rem; }
 .field-summary { display: flex; align-items: center; gap: .85rem; }
-.field-summary svg { width: clamp(5rem,8vw,9.25rem); }
-.field-summary .readout { font-size: clamp(3rem,4.8vw,5.6rem); line-height: 1; }
+.field-summary svg { width: clamp(4.2rem,6.2vw,7.2rem); }
+.field-summary .readout { font-size: clamp(2.4rem,3.7vw,4.3rem); line-height: 1; }
 .field-summary p { font: .67rem/1.5 var(--font-mono); color: var(--color-muted); margin-top: .25rem; }
 @media (prefers-reduced-motion: no-preference) {
   .counter .readout, .field-summary .readout { animation: reveal-reading 160ms ease-out; }
