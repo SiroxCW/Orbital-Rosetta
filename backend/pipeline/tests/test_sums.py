@@ -179,6 +179,13 @@ def test_named_findings_become_fields_with_evidence_that_keep_the_schema(results
     assert checked_files(run_contract_check(EXAMPLE_NORAD, results.parent.parent))["fields.json"] == "ok"
 
 
+def test_question_about_the_names_does_not_hold_the_satellite_name(results: Path) -> None:
+    model = FixedModel([NAMED])
+    fields, _ = run_physics(results, model)
+    assert fields.satellite == "Test-Sat"
+    assert len(model.questions) == 1 and "Test-Sat" not in model.questions[0]
+
+
 def test_what_the_model_cannot_name_stays_unknown(results: Path) -> None:
     unnamed = names(("part 1", None, "raw", "raw"), ("part 2", None, "raw", "raw"), ("total", None, "raw", "raw"))
     fields, _ = run_physics(results, FixedModel([unnamed]))
