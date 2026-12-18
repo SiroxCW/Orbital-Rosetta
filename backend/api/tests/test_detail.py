@@ -93,6 +93,16 @@ def test_orbit_table(client: TestClient) -> None:
     assert columns["frame_utc"][3] == "2026-12-11 17:55:03"
 
 
+def test_orbit_table_has_the_sun_position_of_every_row(client: TestClient) -> None:
+    answer = get(client, "orbit")
+    sun = answer["sun"]
+    assert len(sun["lat"]) == len(sun["lon"]) == answer["row_count"]
+    # Row 0 was received on 10 December at 06:01 UTC: the sun is far south
+    # and stands over the Indian Ocean, a quarter turn east of Greenwich.
+    assert sun["lat"][0] == pytest.approx(-22.9, abs=0.1)
+    assert sun["lon"][0] == pytest.approx(87.9, abs=0.5)
+
+
 def test_table_follows_a_changed_file(settings: Settings, client: TestClient) -> None:
     assert get(client, "decoded")["row_count"] == 7
     path = settings.results_dir / "99999" / "decoded.csv"

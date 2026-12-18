@@ -15,6 +15,8 @@ export const CHART = {
   eclipse: "#338ced",
   /** For values whose lighting is not known. */
   neutral: "#9c9c9c",
+  /** The shade over the part of a map that has night. */
+  night: "#000000",
 } as const;
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';

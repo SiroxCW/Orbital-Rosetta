@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 
 import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
-import { axisLook, CHART, tooltipLook } from "../shared/chartTheme";
+import { axisLook, tooltipLook } from "../shared/chartTheme";
 import { EmptyState } from "../shared/EmptyState";
 import { formatAmount, formatUtc, formatValue, utcMillis } from "../shared/format";
 import { Panel } from "../shared/Panel";
 import { Choice } from "../shared/Select";
 import type { Field, Table } from "./api";
+import { LightLegend, LIGHTS } from "./Lights";
+import type { LightKey } from "./Lights";
 import { illumination, isDuplicate, isLive, numberAt, timeIsBad, timeIsChecked, valueColumns, valueTime } from "./records";
 import type { ValueColumn } from "./records";
 
@@ -20,16 +22,8 @@ const RANGES = [
   { value: "7", label: "Last 7 days" },
 ];
 
-// How a dot is coloured. "unknown" is a stored record, which was measured at
-// another moment than it was received, or a message with an unchecked time.
-const LIGHTS = [
-  { key: "sunlit", name: "In sunlight", colour: CHART.sunlit },
-  { key: "penumbra", name: "In half shadow", colour: CHART.penumbra },
-  { key: "eclipse", name: "In shadow", colour: CHART.eclipse },
-  { key: "unknown", name: "Lighting not known", colour: CHART.neutral },
-] as const;
-
-type LightKey = (typeof LIGHTS)[number]["key"];
+// "Lighting not known" is a stored record, which was measured at another
+// moment than it was received, or a message with an unchecked time.
 
 interface Series {
   points: Record<LightKey, [number, number][]>;
@@ -162,14 +156,7 @@ export function Timeline({ fields, table }: TimelineProps) {
         <EmptyState>This result has no decoded values.</EmptyState>
       ) : (
         <>
-          <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
-            {LIGHTS.map((light) => (
-              <li key={light.key} className="flex items-center gap-1.5">
-                <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: light.colour }} />
-                {light.name}
-              </li>
-            ))}
-          </ul>
+          <LightLegend />
           <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
             {columns.map((info) => (
               <FieldChart key={info.column} table={table} info={info} days={days} />

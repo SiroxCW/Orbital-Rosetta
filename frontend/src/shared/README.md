@@ -49,7 +49,7 @@ import { Table, Td, Th, Tr } from "../shared/Table";
 | `<DownloadLink href="/api/...">Download</DownloadLink>` | Looks like a button, downloads a file |
 | `<Select label="Value" value={picked} options={[{ value, label }]} onChange={setPicked} />` | A list to pick one thing from |
 | `<Choice label="Period" options={[{ value, label }]} values={picked} onChange={setPicked} />` | A row of small buttons to switch things on and off. `single` when only one can be picked |
-| `<Chart option={option} label="What it shows" height={320} />` | A chart. See "Charts" below |
+| `<Chart option={option} label="What it shows" height={320} />` | A chart. See "Charts" below. `aspect={2}` instead of `height` for a box that is twice as wide as high, as a world map needs |
 | `<StateBadge state={satellite.state} />` | The state as a small label. `stateLabel(state)` gives only the words |
 | `<Progress status={status} />` | What a running satellite is doing: step, message, bar. Shows nothing when the state is not `running` |
 | `<Stat value={formatCount(1764)} label="..." note="..." />` | One large number, for the counters on the start page |
@@ -79,7 +79,8 @@ const option = {
 
 - `CHART` holds the colours of `src/index.css` as values, because a chart
   cannot use CSS classes. `CHART.sunlit`, `CHART.penumbra` and
-  `CHART.eclipse` mean the same in every chart.
+  `CHART.eclipse` mean the same in every chart. `CHART.night` is the shade
+  over the night side of a map.
 - One value axis per chart. Two measures get two charts.
 - Text in a chart is `CHART.ink` or `CHART.muted`, never a series colour.
 - A chart type or component that is not registered at the top of `Chart.tsx`

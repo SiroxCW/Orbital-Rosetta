@@ -41,10 +41,12 @@ interface ChartProps {
   label: string;
   /** Height in pixels. The width follows the surrounding box. */
   height?: number;
+  /** Width divided by height, instead of a fixed height. A world map has 2. */
+  aspect?: number;
 }
 
 /** One ECharts chart that follows the size of its box. */
-export function Chart({ option, label, height = 320 }: ChartProps) {
+export function Chart({ option, label, height = 320, aspect }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
 
@@ -68,5 +70,6 @@ export function Chart({ option, label, height = 320 }: ChartProps) {
     chart.current?.setOption(option, { notMerge: true });
   }, [option]);
 
-  return <div ref={box} role="img" aria-label={label} style={{ height }} />;
+  const size = aspect === undefined ? { height } : { aspectRatio: aspect };
+  return <div ref={box} role="img" aria-label={label} style={size} />;
 }
