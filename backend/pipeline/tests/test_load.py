@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.inputs import REPO_ROOT, read_messages
 from backend.pipeline.model import Answer
+from backend.pipeline.__main__ import stop_like_ctrl_c
 from backend.pipeline.run import run
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, EXAMPLES, FixedModel, checked_files, run_contract_check
 
@@ -88,6 +90,32 @@ def test_model_that_cannot_be_reached_ends_in_failed(folder: Path) -> None:
     assert code == 1
     assert status["state"] == "failed"
     assert "HTTP 401" in status["message"]
+
+
+class InterruptedModel:
+    provider = "test-provider"
+    name = "interrupted-test-model"
+
+    def ask(self, instructions: str, question: str) -> Answer:
+        raise KeyboardInterrupt
+
+
+def test_run_that_is_stopped_from_outside_does_not_leave_running_behind(folder: Path) -> None:
+    code = run(EXAMPLE_NORAD, check_only=True, make_model=InterruptedModel)
+    status = read_status(folder)
+    assert code == 1
+    assert (status["state"], status["stage"]) == ("failed", None)
+    assert "stopped from outside" in status["message"]
+    assert checked_files(run_contract_check(EXAMPLE_NORAD, folder))["status.json"] == "ok"
+
+
+def test_stop_signal_is_treated_like_ctrl_c() -> None:
+    before = signal.signal(signal.SIGTERM, stop_like_ctrl_c)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            signal.raise_signal(signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, before)
 
 
 def test_command_rejects_wrong_arguments() -> None:
