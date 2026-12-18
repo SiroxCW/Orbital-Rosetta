@@ -1,0 +1,4 @@
+# Text files are checked out with \n line ends on every system. Git for
+# Windows would write \r\n instead, and the contract allows only \n
+# (contracts/README.md, section 2), so the contract check failed there.
+* text=auto eol=lf
