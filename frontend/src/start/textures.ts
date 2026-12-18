@@ -1,6 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 
-import { CHART } from "../shared/chartTheme";
+import { CHART, RAMPS } from "../shared/chartTheme";
 import { flatLand } from "../shared/land";
 
 function texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
@@ -18,9 +18,13 @@ function texture(width: number, height: number, draw: (context: CanvasRenderingC
 export function earth() {
   return texture(2048, 1024, (context) => {
     const { width, height } = context.canvas;
-    context.fillStyle = CHART.raised;
+    const ocean = context.createLinearGradient(0, 0, 0, height);
+    ocean.addColorStop(0, CHART.raised);
+    ocean.addColorStop(0.5, RAMPS.first[0]);
+    ocean.addColorStop(1, CHART.raised);
+    context.fillStyle = ocean;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = CHART.axis;
+    context.fillStyle = CHART.muted;
     context.strokeStyle = CHART.ink;
     // flatLand: a coast that crosses the 180th meridian or runs around a
     // pole would otherwise be drawn as a streak across the whole texture.
@@ -64,6 +68,6 @@ export function marker(active: boolean) {
     }
     if (active) circle(60, CHART.ink);
     circle(active ? 48 : 32, CHART.surface);
-    circle(active ? 36 : 23, active ? CHART.accent : CHART.ink);
+    circle(active ? 36 : 23, active ? CHART.sunlit : CHART.ink);
   });
 }

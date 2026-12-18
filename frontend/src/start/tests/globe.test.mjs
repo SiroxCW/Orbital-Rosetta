@@ -9,11 +9,29 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
-const { positions } = await vite.ssrLoadModule("/src/start/positions.ts");
+const { positions, forecast, forecastTime } = await vite.ssrLoadModule("/src/start/positions.ts");
 const { default: Globe, SatelliteDots } = await vite.ssrLoadModule("/src/start/Globe.tsx");
 const { satellites } = example;
 const { norad, tle } = satellites.find((item) => item.tle);
 const epoch = new Date(tle.epoch_utc);
+
+test("the forecast matches the moving marker throughout the half-hour preview", () => {
+  const path = forecast(tle, epoch);
+  assert.equal(path.length, 61);
+  for (const index of [0, 1, 30, 60]) {
+    const time = new Date(epoch.getTime() + 30_000 * index);
+    assert.deepEqual(path[index], positions(satellites, time)[0].point);
+  }
+  assert.deepEqual(forecast(null, epoch), []);
+});
+
+test("scrubbing stays inside the forecast and leaves the start time unchanged", () => {
+  const start = epoch.getTime();
+  assert.equal(forecastTime(epoch, -1).getTime(), start);
+  assert.equal(forecastTime(epoch, 0.25).getTime(), start + 15_000);
+  assert.equal(forecastTime(epoch, 31).getTime(), start + 30 * 60_000);
+  assert.equal(epoch.getTime(), start);
+});
 
 test("markers follow the TLE over time and omit missing orbit records", () => {
   const dots = positions(satellites, epoch);
