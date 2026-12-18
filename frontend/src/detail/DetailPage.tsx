@@ -138,7 +138,9 @@ function Messages({ detail }: { detail: Detail }) {
   return (
     <>
       NORAD {satellite.norad} · {formatCount(satellite.message_count)} messages ·{" "}
-      {formatUtcDay(satellite.first_message_utc)} to {formatUtcDay(satellite.last_message_utc)}
+      <span className="whitespace-nowrap">
+        {formatUtcDay(satellite.first_message_utc)} to {formatUtcDay(satellite.last_message_utc)}
+      </span>
     </>
   );
 }

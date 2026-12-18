@@ -143,7 +143,7 @@ export function StyleGuidePage() {
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
           {COLOURS.map((colour) => (
             <div key={colour}>
-              <div className={`h-10 rounded-md border border-axis ${colour}`} />
+              <div className={`h-10 border border-axis ${colour}`} />
               <p className="mt-1 font-mono text-xs text-muted">{colour.replace("bg-", "")}</p>
             </div>
           ))}

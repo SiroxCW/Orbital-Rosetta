@@ -23,8 +23,7 @@ export function NothingToDecode({ norad, status, hasMessages }: NothingToDecodeP
     status.finished_at_utc,
   ]);
   return (
-    <Panel>
-      <h2 className="text-xl font-semibold">Nothing to decode</h2>
+    <Panel title="Nothing to decode">
       <p className="mt-2 text-sm">
         {status.message !== "" ? status.message : "The pipeline gave no reason for this result."}
       </p>
@@ -48,7 +47,7 @@ export function NothingToDecode({ norad, status, hasMessages }: NothingToDecodeP
                   Message row {formatCount(message.row)}, received {formatUtc(message.received)} by {message.observer},{" "}
                   {formatCount(message.byte_count)} bytes
                 </p>
-                <pre className="mt-1 rounded-md bg-page p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
+                <pre className="mt-1 border-l-2 border-accent bg-surface p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
                   {message.text}
                 </pre>
               </li>
