@@ -124,7 +124,12 @@ function Record({ fields, table, row }: { fields: Field[]; table: DataTable; row
                 <Td>{field.unit === "none" ? "" : field.unit}</Td>
                 <Td>
                   <span className="text-xs text-muted">
-                    {fieldPosition(field)}, formula <span className="font-mono">{field.formula}</span>
+                    {fieldPosition(field)}
+                    {field.formula !== "" && (
+                      <>
+                        , formula <span className="font-mono">{field.formula}</span>
+                      </>
+                    )}
                   </span>
                 </Td>
               </Tr>

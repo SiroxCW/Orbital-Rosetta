@@ -9,7 +9,7 @@ import { Panel } from "../shared/Panel";
 import { Choice, Select } from "../shared/Select";
 import type { Field, Table } from "./api";
 import { IndependenceNote } from "./IndependenceNote";
-import { isDuplicate, numberAt, valueColumns } from "./records";
+import { bulkRange, isDuplicate, isWithin, numberAt, valueColumns } from "./records";
 import type { ValueColumn } from "./records";
 
 /** How far the sum may be from the total and still count as equal: 1 %. */
@@ -78,10 +78,25 @@ function startingPick(columns: ValueColumn[], table: Table): { parts: string[]; 
   return best === null ? { parts: [], total: null } : { parts: best.parts, total: best.total };
 }
 
-function option(result: Fit, sumName: string, totalName: string): EChartsOption {
-  const values = result.points.flatMap(([sum, total]) => [sum, total]);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
+interface View {
+  points: [number, number, number][];
+  range: [number, number];
+  /** Records that lie far outside the range and are not drawn. */
+  outside: number;
+}
+
+/** The part of the records the chart draws: the bulk, without a few far-off ones. */
+function view(result: Fit): View | null {
+  const range = bulkRange(result.points.flatMap(([sum, total]) => [sum, total]));
+  if (range === null) {
+    return null;
+  }
+  const points = result.points.filter(([sum, total]) => isWithin(sum, range) && isWithin(total, range));
+  return { points, range, outside: result.points.length - points.length };
+}
+
+function option(shown: View, sumName: string, totalName: string): EChartsOption {
+  const [low, high] = shown.range;
   return {
     grid: { left: 70, right: 30, top: 20, bottom: 50 },
     tooltip: {
@@ -92,8 +107,8 @@ function option(result: Fit, sumName: string, totalName: string): EChartsOption 
         return `Sum of the parts: ${formatValue(sum)}<br>Total: ${formatValue(total)}<br>Message row ${row}`;
       },
     },
-    xAxis: { type: "value", scale: true, ...axisLook(sumName), nameGap: 30 },
-    yAxis: { type: "value", scale: true, ...axisLook(totalName), nameGap: 50 },
+    xAxis: { type: "value", min: low, max: high, ...axisLook(sumName), nameGap: 30 },
+    yAxis: { type: "value", min: low, max: high, ...axisLook(totalName), nameGap: 50 },
     series: [
       {
         type: "line",
@@ -109,7 +124,7 @@ function option(result: Fit, sumName: string, totalName: string): EChartsOption 
       },
       {
         type: "scatter",
-        data: result.points,
+        data: shown.points,
         symbolSize: 7,
         itemStyle: { color: CHART.accent, opacity: 0.7 },
         progressive: 4000,
@@ -135,9 +150,10 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
     () => (pickedParts.length >= 2 && pickedTotal !== null ? fit(table, pickedParts, pickedTotal) : null),
     [table, pickedParts, pickedTotal],
   );
+  const shown = useMemo(() => (result === null ? null : view(result)), [result]);
   const labels = new Map(columns.map(({ column, label }) => [column, label]));
-  const shown = new Set(pickedTotal === null ? pickedParts : [...pickedParts, pickedTotal]);
-  const shownFields = [...new Set(columns.filter(({ column }) => shown.has(column)).map(({ field }) => field))];
+  const picked = new Set(pickedTotal === null ? pickedParts : [...pickedParts, pickedTotal]);
+  const shownFields = [...new Set(columns.filter(({ column }) => picked.has(column)).map(({ field }) => field))];
   const choices = columns.map(({ column }) => ({ value: column, label: column }));
 
   return (
@@ -162,23 +178,21 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
           </div>
           {result === null || pickedTotal === null ? (
             <EmptyState title="Nothing picked">Pick at least two parts and a total.</EmptyState>
-          ) : result.points.length === 0 ? (
+          ) : shown === null ? (
             <EmptyState>No record holds all of these values.</EmptyState>
           ) : (
             <>
               <IndependenceNote fields={shownFields} />
               <p className="mb-2 text-sm">
-                In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the
-                parts add up to the total within 1 %. Largest difference: {formatValue(result.largestDifference)}.
-                Duplicates are left out.
+                In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the parts
+                add up to the total within 1 %. Largest difference: {formatValue(result.largestDifference)}. Duplicates
+                are left out.
+                {shown.outside > 0 &&
+                  ` ${formatCount(shown.outside)} ${shown.outside === 1 ? "record lies" : "records lie"} far outside the drawn range and ${shown.outside === 1 ? "is" : "are"} counted, but not drawn.`}
               </p>
               <Chart
                 label={`Sum of ${pickedParts.join(" and ")} against ${pickedTotal}, one dot per record`}
-                option={option(
-                  result,
-                  `Sum of ${pickedParts.join(" + ")}`,
-                  labels.get(pickedTotal) ?? pickedTotal,
-                )}
+                option={option(shown, `Sum of ${pickedParts.join(" + ")}`, labels.get(pickedTotal) ?? pickedTotal)}
                 height={360}
               />
             </>

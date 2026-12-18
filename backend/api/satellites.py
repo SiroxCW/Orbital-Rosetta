@@ -1,7 +1,7 @@
 """Reads what is on disk for the shortlist satellites and builds the answers
 of GET /api/satellites and GET /api/satellites/<norad>/status."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,6 +25,8 @@ class Satellite:
     meta: dict[str, Any] | None
     fields: dict[str, Any] | None
     source: Source = "pipeline"
+    # Why the result made by hand cannot be shown under the app's own status.
+    reference_problem: str | None = None
 
     def result_dir(self, settings: Settings) -> Path:
         """The folder this satellite's result files are read from."""
@@ -76,17 +78,25 @@ def reference_message(fields: dict[str, Any]) -> str:
     return f"Manual test from {fields['generated'][:10]}. Not a run of this app."
 
 
-def reference_satellite(settings: Settings, norad: int, meta: dict[str, Any] | None) -> Satellite | None:
-    """The result that was made by hand for this satellite, shown as decoded.
-    None when there is none. A broken one is reported, not skipped: otherwise
-    nobody would find out why it is not shown."""
+def with_reference(settings: Settings, own: Satellite) -> Satellite:
+    """A satellite without a decoded result of the app, together with the
+    result that was made by hand for it, when there is one. A broken one is
+    reported, not skipped: otherwise nobody would find out why it is not shown."""
+    norad = own.status["norad"]
     shown = f"reference/{norad}/fields.json"
     path = settings.reference_dir / str(norad) / "fields.json"
     fields, problem = read_own_json(path, "fields.schema.json", shown, norad)
+    if own.status["state"] != "not_checked":
+        # A run that is going on, that failed or that found nothing to decode
+        # keeps its own status. The result made by hand stays below it.
+        if fields is None:
+            return replace(own, reference_problem=problem)
+        return replace(own, fields=fields, source="reference")
+    # The app has nothing to say yet: the result made by hand stands in.
     if problem:
-        return Satellite(make_status(norad, "failed", message=problem), meta, None)
+        return Satellite(make_status(norad, "failed", message=problem), own.meta, None)
     if fields is None:
-        return None
+        return own
     status = make_status(
         norad,
         "decoded",
@@ -94,12 +104,22 @@ def reference_satellite(settings: Settings, norad: int, meta: dict[str, Any] | N
         finished_at_utc=fields["generated"],
         fields_found=len(fields["fields"]),
     )
-    return Satellite(status, meta, fields, source="reference")
+    return Satellite(status, own.meta, fields, source="reference")
 
 
 def read_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
-    """A broken file of one satellite must not take the whole list down. The
-    satellite is reported as failed instead, with the file in the message."""
+    """What the app shows for a satellite: its own decoded result, and as
+    long as there is none, its own status with the result made by hand."""
+    own = own_satellite(settings, runs, norad)
+    if own.status["state"] == "decoded":
+        return own
+    return with_reference(settings, own)
+
+
+def own_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
+    """What the app's own files say. A broken file of one satellite must not
+    take the whole list down. The satellite is reported as failed instead,
+    with the file in the message."""
     status, problem = read_status(settings.results_dir, norad)
     if status is None:
         return Satellite(make_status(norad, "failed", message=problem or ""), None, None)
@@ -115,10 +135,6 @@ def read_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
         return Satellite(status, meta, None)
     if meta_problem:
         return Satellite(make_status(norad, "failed", message=meta_problem), None, None)
-    if status["state"] == "not_checked":
-        # No run of this app has finished for the satellite. Every other
-        # state is the app's own news and is shown as it is.
-        return reference_satellite(settings, norad, meta) or Satellite(status, meta, None)
     fields = None
     if status["state"] == "decoded":
         shown = f"results/{norad}/fields.json"

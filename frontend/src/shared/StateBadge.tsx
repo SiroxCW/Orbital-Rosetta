@@ -11,7 +11,8 @@ const LOOKS: Record<State, Look> = {
   not_checked: { label: "Not checked", icon: "○", colour: "text-muted border-axis" },
   running: { label: "Running", icon: "", colour: "text-accent-strong border-accent" },
   ready: { label: "Ready to decode", icon: "●", colour: "text-ink border-axis" },
-  not_decodable: { label: "Not decodable", icon: "⊘", colour: "text-warning border-warning" },
+  // A result of the check, not a failure: it gets no warning colour.
+  not_decodable: { label: "Nothing to decode", icon: "∅", colour: "text-ink border-axis" },
   decoded: { label: "Decoded", icon: "✓", colour: "text-good border-good" },
   failed: { label: "Failed", icon: "✕", colour: "text-critical border-critical" },
 };

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.api.detail import typed_column
+from backend.api.detail import as_text, example_rows, typed_column
 from backend.api.settings import Settings
 from backend.api.status import make_status, write_status
 from backend.api.tests.conftest import EXAMPLES, write
@@ -46,6 +46,7 @@ def test_overview_of_a_decoded_satellite(settings: Settings, client: TestClient)
         "log": False,
         "report": False,
         "decoder": False,
+        "run_log": False,
     }
 
 
@@ -123,12 +124,14 @@ def test_numbers_and_texts_in_a_column() -> None:
     assert typed_column(["1", "NaN"]) == ["1", "NaN"]
 
 
-@pytest.mark.parametrize("call", ["decoded", "orbit", "frames/0", "log", "report", "decoder"])
+@pytest.mark.parametrize("call", ["decoded", "orbit", "frames/0", "examples", "log", "run-log", "report", "decoder"])
 def test_file_that_is_not_there_is_404(client: TestClient, call: str) -> None:
     assert_error(client, call, 404, "for this satellite yet", norad=99998)
 
 
-@pytest.mark.parametrize("call", ["detail", "decoded", "orbit", "frames/0", "log", "report", "decoder"])
+@pytest.mark.parametrize(
+    "call", ["detail", "decoded", "orbit", "frames/0", "examples", "log", "run-log", "report", "decoder"]
+)
 def test_satellite_that_is_not_on_the_shortlist_is_404(client: TestClient, call: str) -> None:
     assert_error(client, call, 404, "Satellite 12345 is not on the shortlist.", norad=12345)
 
@@ -150,6 +153,41 @@ def test_one_message_as_it_was_received(client: TestClient) -> None:
 @pytest.mark.parametrize("row", ["7", "-1", "abc"])
 def test_message_row_that_does_not_exist(client: TestClient, row: str) -> None:
     assert_error(client, f"frames/{row}", 404, f"frames.csv has no row {row}")
+
+
+def test_bytes_as_text_keep_one_character_per_byte() -> None:
+    assert as_text(b"\x00Hi ~\x7f\xff") == "·Hi ~··"
+    assert as_text(b"") == ""
+
+
+def test_example_rows_are_spread_over_the_file() -> None:
+    assert example_rows(["a", "b", "c", "d", "e", "f", "g"], 3) == [0, 3, 6]
+    assert example_rows(["a", "b"], 3) == [0, 1]
+    assert example_rows([], 3) == []
+
+
+def test_example_rows_hold_different_messages() -> None:
+    # Rows 0 to 2 are copies of each other, and so are rows 3 and 4.
+    assert example_rows(["a", "a", "a", "b", "b"], 3) == [0, 3]
+    assert example_rows(["a", "b", "b", "b", "c", "b", "b"], 3) == [0, 3, 4]
+
+
+def test_three_example_messages_as_text(client: TestClient) -> None:
+    answer = get(client, "examples")
+    assert answer["message_count"] == 7
+    assert [message["row"] for message in answer["messages"]] == [0, 3, 6]
+    assert answer["messages"][1] == {
+        "row": 3,
+        "received": "2026-12-11 19:55:03",
+        "observer": "EXAMPLE3-IN80dk",
+        "byte_count": 34,
+        "text": "······`·····`a··EXAMPLE-SAT BEACON",
+    }
+
+
+def test_example_message_that_is_not_hex_is_an_error(settings: Settings, client: TestClient) -> None:
+    write(settings.data_dir / str(NORAD) / "frames.csv", "2026-12-10 06:01:10|XYZ|9000001|EXAMPLE1-JN88ee\n")
+    assert_error(client, "examples", 500, "frames.csv, row 0: the message is not hex")
 
 
 def test_log_and_report_are_passed_on_as_text(settings: Settings, client: TestClient) -> None:

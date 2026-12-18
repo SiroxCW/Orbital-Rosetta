@@ -44,7 +44,11 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
   const { norad, name, message_count, result } = satellite;
   const { status, error, decode } = useStatus(norad);
   const state = status?.state ?? satellite.state;
-  const manual = state === "decoded" && isManual(satellite);
+  // A result made by hand stays on view while the app has no decoded result
+  // of its own: also under a run that is going on, failed or found nothing.
+  const manual = isManual(satellite);
+  const viewable = state === "decoded" || manual;
+  const canStart = state === "not_checked" || state === "ready" || state === "failed";
 
   // The immediate reload can beat the POST, and only the shortlist has result metadata.
   useEffect(() => {
@@ -62,7 +66,7 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
       note={`NORAD ${norad}`}
       aside={
         <span className="flex flex-wrap justify-end gap-2">
-          {manual && <ManualTestBadge />}
+          {manual && state === "decoded" && <ManualTestBadge />}
           <StateBadge state={state} />
         </span>
       }
@@ -73,7 +77,7 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
             <dt className="text-muted">Messages</dt>
             <dd>{formatCount(message_count)}</dd>
           </div>
-          {state === "decoded" && result && (
+          {viewable && result && (
             <>
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Source</dt>
@@ -86,23 +90,35 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
             </>
           )}
         </dl>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {state === "running" && status && <Progress status={status} />}
+        {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
+        {state === "not_decodable" && (
+          <div>
+            <p className="font-semibold">Nothing to decode</p>
+            {status?.message && <p className="mt-1 text-muted">{status.message}</p>}
+          </div>
+        )}
         {manual && result && (
           <Notice title={`Manual test from ${formatUtcLongDay(result.generated)}`}>
             Made by hand, not by a run of this app.
           </Notice>
         )}
-        {error && <ErrorNote>{error}</ErrorNote>}
-        {state === "running" && status && <Progress status={status} />}
-        {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
-        {state === "not_decodable" && status?.message && <p>{status.message}</p>}
-        {state === "decoded" && (
-          <ButtonLink variant="primary" to={`/satellite/${norad}`}>View data</ButtonLink>
-        )}
-        {(state === "not_checked" || state === "ready" || state === "failed") && (
-          <Button variant="primary" onClick={start} disabled={!status && !error}>
-            {state === "failed" ? "Try again" : "Decode"}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canStart && (
+            <Button variant="primary" onClick={start} disabled={!status && !error}>
+              {state === "failed" ? "Try again" : "Decode"}
+            </Button>
+          )}
+          {viewable && (
+            <ButtonLink variant={canStart ? "secondary" : "primary"} to={`/satellite/${norad}`}>
+              View data
+            </ButtonLink>
+          )}
+          {state === "not_decodable" && !viewable && (
+            <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
+          )}
+        </div>
       </div>
     </Panel>
   );
@@ -152,7 +168,7 @@ export function StartPage() {
                       <span className="text-xs text-muted">NORAD {satellite.norad}</span>
                     </span>
                     <span className="flex flex-wrap justify-end gap-2">
-                      {isManual(satellite) && <ManualTestBadge />}
+                      {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
                       <StateBadge state={satellite.state} />
                     </span>
                   </button>

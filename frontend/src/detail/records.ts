@@ -95,3 +95,44 @@ export function median(values: number[]): number | null {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
+
+/** The next round number: 1, 2 or 5 times a power of ten. */
+export function roundStep(size: number): number {
+  const power = 10 ** Math.floor(Math.log10(size));
+  const unit = size / power;
+  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * power;
+}
+
+/**
+ * The range a chart is drawn in when a few wild values would squeeze all
+ * others into one line: the values without the lowest and the highest 1 %,
+ * widened to round numbers. A value just outside that is still taken in, so
+ * only what lies far off is cut. Charts say how many values they do not draw.
+ */
+export function bulkRange(values: number[]): [number, number] | null {
+  if (values.length === 0) {
+    return null;
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const last = sorted.length - 1;
+  const low = sorted[Math.floor(0.01 * last)];
+  const high = sorted[Math.ceil(0.99 * last)];
+  if (low === high) {
+    // No bulk to tell from the rest: everything is drawn.
+    return sorted[0] === sorted[last] ? [low - 1, high + 1] : [sorted[0], sorted[last]];
+  }
+  const step = roundStep((high - low) / 5);
+  let bottom = Math.floor(low / step) * step;
+  let top = Math.ceil(high / step) * step;
+  if (sorted[0] >= bottom - step) {
+    bottom = Math.floor(sorted[0] / step) * step;
+  }
+  if (sorted[last] <= top + step) {
+    top = Math.ceil(sorted[last] / step) * step;
+  }
+  return [bottom, top];
+}
+
+export function isWithin(value: number, range: [number, number]): boolean {
+  return value >= range[0] && value <= range[1];
+}

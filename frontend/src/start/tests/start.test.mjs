@@ -86,6 +86,27 @@ test("a result made by hand is marked as a manual test and not counted as decode
   assert.doesNotMatch(page(), /Manual test/);
 });
 
+test("a manual test stays on view under a run that failed, with the run's own state", () => {
+  const result = { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" };
+  const list = { ...example, satellites: [{ ...decoded, state: "failed", result }, unchecked] };
+  const html = page({ list, status: { ...running, state: "failed" } });
+  for (const part of [">Try again<", ">View data<", "Manual test from 16 December 2026", running.message]) {
+    assert.ok(html.includes(part), part);
+  }
+  // The label "Manual test" belongs next to "Decoded" only. Here the state is the run's.
+  assert.doesNotMatch(html, /Manual test<\/span>/);
+  assert.match(html, />0<\/p>/);
+});
+
+test("nothing to decode reads as a result and leads to the messages", () => {
+  const html = page({ status: { ...running, state: "not_decodable" } });
+  assert.ok(html.includes("Nothing to decode"));
+  assert.ok(html.includes(running.message));
+  assert.match(html, />View messages</);
+  assert.ok(html.includes(`href="/satellite/${decoded.norad}"`));
+  assert.doesNotMatch(html, /Not decodable|role="alert"/);
+});
+
 test("loading, unavailable and empty shortlists never select an example satellite", () => {
   assert.match(page({ list: null }), /Loading shortlist/);
   assert.equal(fixture.selected, null);
