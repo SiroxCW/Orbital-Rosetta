@@ -22,6 +22,8 @@ class Sorted:
     labels: list[str]
     types: list[MessageType]
     layout_notes: list[str]
+    # Payload length -> offsets of the bytes that mark the message type.
+    markers: dict[int, list[int]]
 
 
 def framing_notes(parsed: list[Parsed]) -> list[str]:
@@ -108,4 +110,5 @@ def sort_messages(messages: list[Message], model: Model, instructions: str, stat
         )
     if not types:
         log.note(f"No message type has {MIN_GROUP_SIZE} or more messages. Nothing can be analysed.")
-    return Sorted(parsed=parsed, labels=labels, types=types, layout_notes=notes + type_notes(types, markers, labels))
+    layout_notes = notes + type_notes(types, markers, labels)
+    return Sorted(parsed=parsed, labels=labels, types=types, layout_notes=layout_notes, markers=markers)

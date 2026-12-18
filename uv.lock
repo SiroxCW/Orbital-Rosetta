@@ -186,6 +186,15 @@ wheels = [
 ]
 
 [[package]]
+name = "kaitaistruct"
+version = "0.11"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/b8/ca7319556912f68832daa4b81425314857ec08dfccd8dbc8c0f65c992108/kaitaistruct-0.11.tar.gz", hash = "sha256:053ee764288e78b8e53acf748e9733268acbd579b8d82a427b1805453625d74b", size = 11519, upload-time = "2025-09-08T15:46:25.037Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/4a/cf14bf3b1f5ffb13c69cf5f0ea78031247790558ee88984a8bdd22fae60d/kaitaistruct-0.11-py2.py3-none-any.whl", hash = "sha256:5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561", size = 11372, upload-time = "2025-09-08T15:46:23.635Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
@@ -224,6 +233,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "filelock" },
     { name = "jsonschema" },
+    { name = "kaitaistruct" },
     { name = "ppigrf" },
     { name = "sgp4" },
     { name = "uvicorn" },
@@ -240,6 +250,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.168.3" },
     { name = "filelock", specifier = "==4.6.2" },
     { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "kaitaistruct", specifier = "==0.11" },
     { name = "ppigrf", specifier = "==2.2.0" },
     { name = "sgp4", specifier = "==2.27" },
     { name = "uvicorn", specifier = "==0.58.0" },

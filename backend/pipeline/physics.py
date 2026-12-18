@@ -114,7 +114,12 @@ def match_against_physics(
         if not findings:
             continue
         status.running(4, f"The Grok model is naming {len(findings)} findings of the test for {name}.")
-        judgments = judge(findings, description, model, instructions)
+        judgments, problems = judge(findings, description, model, instructions)
+        if problems:
+            log.note(
+                f"Parts of the model's answer did not have the agreed form, also when asked a second time: "
+                f"{'; '.join(problems)}. Readings without a usable answer are kept with their meaning unknown."
+            )
         if not judgments:
             log.note("The model gave no usable names. These findings are kept with their meaning unknown.")
         decoded += add_fields(findings, judgments, model.name, fields, columns, log)

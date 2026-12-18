@@ -114,10 +114,39 @@ def test_formulas_other_than_raw_times_or_divided_by_a_number_are_refused() -> N
 
 def test_model_answer_must_fit_the_findings() -> None:
     findings = sum_findings(battery_type())
-    assert len(checked_judgments(NAMED, findings)) == 3
-    assert checked_judgments(names(("offset 9", "made up", "V", "raw")), findings) is None
-    assert checked_judgments(names(("total", "pack", "V", "raw ** 2")), findings) is None
-    assert checked_judgments({"findings": [{"id": 5, "reason": "x", "readings": []}]}, findings) is None
+    assert checked_judgments(NAMED, findings)[1] == []
+    assert len(checked_judgments(NAMED, findings)[0]) == 3
+    assert checked_judgments(names(("offset 9", "made up", "V", "raw")), findings) == (
+        {},
+        ["finding 0: the role is not one of the finding"],
+    )
+    assert checked_judgments(names(("total", "pack", "V", "raw ** 2")), findings)[0] == {}
+    assert checked_judgments({"findings": [{"id": 5, "reason": "x", "readings": []}]}, findings) == (
+        {},
+        ["finding id 5 does not exist"],
+    )
+
+
+def test_one_reading_in_a_wrong_form_does_not_spoil_the_others() -> None:
+    # Seen with grok-4.7 on 18 December 2026: one answer with a fault left all four findings of
+    # the sunlight test without a name.
+    findings = sum_findings(battery_type())
+    too_long = names(("part 1", "battery cell 1 voltage", "mV", "raw"), ("total", "pack voltage " * 6, "V", "raw"))
+    judgments, problems = checked_judgments(too_long, findings)
+    assert [role for _, role in judgments] == ["part 1"]
+    assert problems == ["finding 0: name is longer than 60 characters"]
+
+
+def test_second_answer_fills_what_the_first_left_unusable(results: Path) -> None:
+    faulty = names(("part 1", "battery cell 1 voltage", "mV", "raw"), ("total", "pack", "V", "raw ** 2"))
+    model = FixedModel([faulty, names(("total", "battery pack voltage", "V", "raw / 1000"))])
+    fields, _ = run_physics(results, model)
+    assert [field["name"] for field in fields.fields] == [
+        "battery cell 1 voltage",
+        "part 2 at offset 5 (meaning unknown)",
+        "battery pack voltage",
+    ]
+    assert "Your last answer could not be used: finding 0: formula must be" in model.questions[1]
 
 
 def test_column_names_are_plain_and_never_used_twice() -> None:
@@ -197,6 +226,7 @@ def test_report_names_every_field_and_what_stayed_unknown(results: Path) -> None
         [message_type],
         ["len9"] * len(message_type.members),
         fields.fields,
+        decoder_note="No decoder file was written, so no decoder was tested.",
     )
     report = (results / "report.md").read_text(encoding="utf-8")
     assert all(field["name"] in report and field["evidence"] in report for field in fields.fields)

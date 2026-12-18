@@ -4,8 +4,10 @@ import sys
 import traceback
 from collections import Counter
 from collections.abc import Callable
+from functools import partial
 
 from backend.pipeline.decoded import decoded_values, write_decoded
+from backend.pipeline.decoder_check import FAILED, NOT_TESTED, DecoderTest, check_decoder
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.feasibility import (
     MIN_MESSAGES,
@@ -17,7 +19,8 @@ from backend.pipeline.feasibility import (
 )
 from backend.pipeline.grok import GrokModel, Model
 from backend.pipeline.inputs import Message, read_messages, read_satellite_name
-from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder
+from backend.pipeline.ksy import TypeLayout, decoder_id, ksy_text, type_layouts
+from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder, write_text
 from backend.pipeline.physics import DecodedColumn, match_against_physics
 from backend.pipeline.report import write_report
 from backend.pipeline.sorting import Sorted, sort_messages
@@ -27,6 +30,8 @@ MODEL_INSTRUCTIONS = (
     "telemetry. Code does all measuring. You judge the measured results. "
     "Answer with one JSON object and nothing else."
 )
+NO_DECODER = "No field was identified, so no decoder file was written and no decoder was tested."
+TEST_PENDING = "decoder.ksy was written. Its test (step 6) had not ended when this report was made."
 
 
 def load_data(norad: int, status: StatusWriter, log: Log) -> list[Message]:
@@ -101,28 +106,50 @@ def write_outputs(
     norad: int,
     sorted_messages: Sorted,
     columns: list[DecodedColumn],
-    test_notes: list[str],
     fields: FieldsFile,
+    report: Callable[..., None],
     status: StatusWriter,
     log: Log,
-) -> None:
-    status.running(5, "Writing the decoded values of all messages and the report.")
+) -> list[TypeLayout]:
+    """Writes decoded.csv, decoder.ksy and a first report.md. Returns what the decoder file describes."""
+    status.running(5, "Writing the decoded values of all messages, the decoder file and the report.")
     log.step(5)
     folder = results_folder(norad)
     values = decoded_values(sorted_messages.parsed, sorted_messages.labels, columns)
     write_decoded(folder / "decoded.csv", sorted_messages.parsed, sorted_messages.labels, values)
     log.note(f"Wrote decoded.csv with {len(sorted_messages.parsed)} rows and {len(fields.fields)} identified fields.")
-    write_report(
-        folder / "report.md",
-        fields.satellite,
-        norad,
-        sorted_messages.layout_notes,
-        test_notes,
-        sorted_messages.types,
-        sorted_messages.labels,
-        fields.fields,
-    )
-    log.note("Wrote report.md. No decoder file was written, so step 6 (test decoder) did not run.")
+    layouts = type_layouts(sorted_messages.parsed, sorted_messages.labels, sorted_messages.markers, columns)
+    if layouts:
+        write_text(folder / "decoder.ksy", ksy_text(norad, fields.satellite, layouts, fields.fields))
+        log.note(f"Wrote decoder.ksy with {len(columns)} fields in {len(layouts)} types of message. It is not tested yet.")
+    report(decoder_note=TEST_PENDING if layouts else NO_DECODER)
+    log.note("Wrote report.md.")
+    return layouts
+
+
+def run_decoder_test(
+    norad: int,
+    sorted_messages: Sorted,
+    layouts: list[TypeLayout],
+    report: Callable[..., None],
+    status: StatusWriter,
+    log: Log,
+) -> DecoderTest:
+    """Step 6. A decoder that fails its test is removed, and the report says how the test ended."""
+    status.running(6, "Compiling the decoder file and running it on all messages.")
+    log.step(6)
+    folder = results_folder(norad)
+    if not layouts:
+        result = DecoderTest(NOT_TESTED, NO_DECODER)
+    else:
+        result = check_decoder(
+            folder / "decoder.ksy", decoder_id(norad), folder / "decoded.csv", sorted_messages.parsed, layouts
+        )
+    if result.state == FAILED:
+        (folder / "decoder.ksy").unlink()
+    log.note(result.summary)
+    report(decoder_note=result.summary)
+    return result
 
 
 def run_steps(
@@ -140,8 +167,24 @@ def run_steps(
     sorted_messages = sort_messages(messages, model, MODEL_INSTRUCTIONS, status, log)
     fields = FieldsFile(norad, read_satellite_name(norad), sorted_messages.layout_notes)
     columns, test_notes = match_against_physics(sorted_messages.types, model, MODEL_INSTRUCTIONS, fields, status, log)
-    write_outputs(norad, sorted_messages, columns, test_notes, fields, status, log)
-    status.finish("decoded", f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages.")
+    report = partial(
+        write_report,
+        results_folder(norad) / "report.md",
+        fields.satellite,
+        norad,
+        sorted_messages.layout_notes,
+        test_notes,
+        sorted_messages.types,
+        sorted_messages.labels,
+        fields.fields,
+    )
+    layouts = write_outputs(norad, sorted_messages, columns, fields, report, status, log)
+    decoder = run_decoder_test(norad, sorted_messages, layouts, report, status, log)
+    status.finish(
+        "decoded",
+        f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages. "
+        f"Decoder test: {decoder.state}.",
+    )
 
 
 def run(
