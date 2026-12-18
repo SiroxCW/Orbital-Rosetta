@@ -1,5 +1,6 @@
 """HTTP with a disk cache. A URL that is already cached is not requested again."""
 
+import base64
 import hashlib
 import json
 import re
@@ -7,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from collections.abc import Callable
 
@@ -123,22 +125,136 @@ def next_url(response: Response, body: object) -> str | None:
     return None
 
 
+def url_before_failing_cursor(url: str) -> str | None:
+    """The next telemetry request when a cursor page returns HTTP 500.
+
+    SatNOGS sometimes crashes on one cursor. That cursor carries the time of
+    the page it cannot serve. Asking for everything one second earlier steps
+    past it. Returns None when the URL is not one of those telemetry cursors.
+    """
+    parsed = urllib.parse.urlsplit(url)
+    if "/api/telemetry/" not in parsed.path:
+        return None
+    query = urllib.parse.parse_qs(parsed.query)
+    encoded = query.get("cursor", [None])[0]
+    if not isinstance(encoded, str):
+        return None
+    try:
+        payload = urllib.parse.unquote(base64.b64decode(encoded).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not payload.startswith("p="):
+        return None
+    # The first '+' is the space in the timestamp. The zone's plus was percent-encoded.
+    stamp = payload[2:].replace("+", " ", 1).replace(" ", "T", 1)
+    if stamp.endswith("+00:00"):
+        stamp = stamp[:-6] + "Z"
+    if not stamp.endswith("Z"):
+        return None
+    try:
+        moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=1)
+    except ValueError:
+        return None
+    kept = {key: values[0] for key, values in query.items() if key not in {"cursor", "end"} and values}
+    kept["end"] = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(kept), ""))
+
+
+def _oldest_timestamp(pages: list[object]) -> datetime | None:
+    oldest: datetime | None = None
+    for page in pages:
+        items = page["results"] if isinstance(page, dict) and isinstance(page.get("results"), list) else page
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("timestamp"), str):
+                continue
+            text = item["timestamp"]
+            if text.endswith("Z"):
+                text = text[:-1]
+            if "." in text:
+                text = text.split(".", 1)[0]
+            try:
+                moment = datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+            except ValueError:
+                continue
+            if oldest is None or moment < oldest:
+                oldest = moment
+    return oldest
+
+
+def _page_ending_before(start: str, moment: datetime) -> str:
+    """Same query as `start`, without a cursor, ending one second before `moment`."""
+    parsed = urllib.parse.urlsplit(start)
+    query = urllib.parse.parse_qs(parsed.query)
+    kept = {key: values[0] for key, values in query.items() if key not in {"cursor", "end"} and values}
+    kept["end"] = (moment - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(kept), ""))
+
+
 def collect_pages(
     start: str,
     transport: Callable[[str, dict[str, str]], Response],
     cache: Cache,
     headers: dict[str, str],
     sleep: Callable[[float], None],
+    skipped: list[str] | None = None,
 ) -> list[object]:
-    pages = []
+    pages: list[object] = []
     url: str | None = start
     seen: set[str] = set()
+    broken: set[str] = set()
     while url is not None:
+        if url in broken:
+            url = _step_past(pages, start, seen)
+            continue
         if url in seen:
             raise FetchFailed(f"pagination repeated {url}")
         seen.add(url)
-        response = fetch_url(transport, cache, url, headers, sleep)
+        response, failure = _load_page(transport, cache, url, headers, sleep)
+        if response is None:
+            broken.add(url)
+            if skipped is not None:
+                skipped.append(url)
+            jumped = url_before_failing_cursor(url)
+            if jumped is None or jumped in seen:
+                assert failure is not None
+                raise failure
+            url = jumped
+            continue
         body = read_json(response)
         pages.append(body)
-        url = next_url(response, body)
+        nxt = next_url(response, body)
+        url = _step_past(pages, start, seen) if nxt in broken else nxt
     return pages
+
+
+def _step_past(pages: list[object], start: str, seen: set[str]) -> str:
+    oldest = _oldest_timestamp(pages)
+    if oldest is None:
+        raise FetchFailed("pagination could not step past a page the API refused")
+    jumped = _page_ending_before(start, oldest)
+    if jumped in seen:
+        raise FetchFailed("pagination could not step past a page the API refused")
+    return jumped
+
+
+def _load_page(
+    transport: Callable[[str, dict[str, str]], Response],
+    cache: Cache,
+    url: str,
+    headers: dict[str, str],
+    sleep: Callable[[float], None],
+) -> tuple[Response | None, FetchFailed | None]:
+    """One retry for a server error. Other failures are raised at once."""
+    failure: FetchFailed | None = None
+    for attempt in range(2):
+        try:
+            return fetch_url(transport, cache, url, headers, sleep), None
+        except FetchFailed as error:
+            failure = error
+            if not any(code in str(error) for code in ("HTTP 500", "HTTP 502", "HTTP 503")):
+                raise
+            if attempt == 0:
+                sleep(2)
+    return None, failure

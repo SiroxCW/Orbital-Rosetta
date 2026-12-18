@@ -104,14 +104,15 @@ def _frame_lines(
     # A website export is the fallback. It is used until an API download has been published.
     if export_path.is_file() and (not frames_path.is_file() or existing_source == "export"):
         if frames_path.is_file():
-            return read_frame_lines(frames_path), "export"
-        return lines_from_export(export_path), "export"
-    pages = collect_pages(telemetry_url(norad), transport, cache, headers, sleep)
+            return read_frame_lines(frames_path), "export", 0
+        return lines_from_export(export_path), "export", 0
+    skipped: list[str] = []
+    pages = collect_pages(telemetry_url(norad), transport, cache, headers, sleep, skipped)
     fresh = lines_from_pages(pages)
     if not fresh and not frames_path.is_file():
         raise FetchFailed(f"SatNOGS DB returned no messages for {norad}")
     existing = read_frame_lines(frames_path) if frames_path.is_file() else None
-    return combine_lines(existing, fresh), "api"
+    return combine_lines(existing, fresh), "api", len(skipped)
 
 
 def _existing_source(meta_path: Path) -> str | None:
@@ -229,10 +230,12 @@ def run_fetch(
     cache = Cache(folder / "cache")
     headers = _db_headers(token)
     name = _name(norad, transport, cache, headers, sleep)
-    lines, source = _frame_lines(norad, folder, transport, cache, headers, sleep)
+    lines, source, skipped_pages = _frame_lines(norad, folder, transport, cache, headers, sleep)
     history, skipped = _history(norad, lines, transport, cache, sleep)
     _publish(folder, lines, history, _meta(norad, name, lines, source, moment))
     note = f" Skipped {len(skipped)} unreadable orbit records." if skipped else ""
+    if skipped_pages:
+        note += f" Skipped {skipped_pages} telemetry pages the API refused."
     return f"{norad}: {len(lines)} messages, {len(history)} orbit records.{note} {CREDIT}"
 
 

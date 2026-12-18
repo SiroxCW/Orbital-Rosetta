@@ -4,13 +4,14 @@ import json
 import os
 import subprocess
 import sys
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
 import jsonschema
 
 from backend.fetch.__main__ import main
-from backend.fetch.client import Response
+from backend.fetch.client import Cache, Response, collect_pages, url_before_failing_cursor
 from backend.fetch.errors import FetchFailed
 from backend.fetch.files import REPO_ROOT
 from backend.fetch.frames import combine_lines
@@ -361,6 +362,30 @@ def test_shortlist_matches_satellites_json_and_passes_the_check(tmp_path: Path) 
         folder_root=tmp_path,
     )
     assert len(fake.calls) == calls
+
+
+def test_a_cursor_page_the_server_rejects_is_stepped_past(tmp_path: Path) -> None:
+    failing = (
+        "https://db.satnogs.org/api/telemetry/?cursor=cD0yMDI2LTA5LTI2KzE4JTNBNTMlM0EzNiUyQjAwJTNBMDA%3D"
+        "&format=json&satellite=42424"
+    )
+    jumped = url_before_failing_cursor(failing)
+    assert jumped is not None
+    assert "cursor" not in jumped
+    assert "2026-09-26T18:53:35Z" in urllib.parse.unquote(jumped)
+    waits: list[float] = []
+    fake = Fake(
+        {
+            telemetry_url(NORAD): [telemetry([message("2026-09-26T18:53:36Z", "aa", 1)], link=f"<{failing}>; rel=\"next\"")],
+            failing: [response({"detail": "down"}, status=500)],
+            jumped: [telemetry([message("2026-09-26T18:53:30Z", "bb", 2)])],
+        }
+    )
+    pages = collect_pages(telemetry_url(NORAD), fake, Cache(tmp_path / "cache"), {}, waits.append)
+    assert len(pages) == 2
+    assert waits == [2.0]
+    assert failing in fake.calls
+    assert jumped in fake.calls
 
 
 def test_usage_and_token_loading(tmp_path: Path) -> None:
