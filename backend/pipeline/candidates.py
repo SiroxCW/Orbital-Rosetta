@@ -142,3 +142,10 @@ def build_type(label: str, members: list[Parsed]) -> MessageType:
     ordered = sorted(members, key=lambda parsed: (parsed.message.frame_utc, parsed.message.row))
     length = len(ordered[0].payload)
     return MessageType(label=label, length=length, members=ordered, candidates=find_candidates(ordered, length))
+
+
+def decode(payload: bytes, offset: int, kind: str) -> int:
+    """The raw value of one reading in one payload. `kind` is a name like `u8`, `i16 LE` or `u16 BE`."""
+    width = 1 if kind.endswith("8") else 2
+    byte_order = "big" if kind.endswith("BE") else "little"
+    return int.from_bytes(payload[offset : offset + width], byte_order, signed=kind.startswith("i"))
