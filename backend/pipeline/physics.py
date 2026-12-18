@@ -91,20 +91,26 @@ def add_fields(
 
 def match_against_physics(
     types: list[MessageType], model: Model, instructions: str, fields: FieldsFile, status: StatusWriter, log: Log
-) -> list[DecodedColumn]:
-    """Runs every test on every message type. Each confirmed field is written to fields.json at once."""
+) -> tuple[list[DecodedColumn], list[str]]:
+    """Runs every test on every message type. Each confirmed field is written to fields.json at once.
+
+    Returns the columns for decoded.csv and one sentence per test for the report.
+    """
     log.step(4)
     deadline = Deadline()
     taken: dict[str, list[tuple[int, int]]] = {}
     columns: set[str] = set()
     decoded: list[DecodedColumn] = []
+    test_notes: list[str] = []
     for name, description, test in TESTS:
         if deadline.reached():
-            log.note(f"The time limit of {deadline.minutes:g} minutes is reached. The test '{name}' was not run.")
+            test_notes.append(f"Not run, the time limit of {deadline.minutes:g} minutes was reached: {name}.")
+            log.note(test_notes[-1])
             continue
         status.running(4, f"Testing {len(types)} types of message for {name}.")
         findings = without_overlap([finding for message_type in types for finding in test(message_type)], taken)
-        log.note(f"Test '{name}': {len(findings)} findings in {len(types)} types of message.")
+        test_notes.append(f"{name.capitalize()}: {len(findings)} findings in {len(types)} types of message.")
+        log.note(test_notes[-1])
         if not findings:
             continue
         status.running(4, f"The Grok model is naming {len(findings)} findings of the test for {name}.")
@@ -112,4 +118,4 @@ def match_against_physics(
         if not judgments:
             log.note("The model gave no usable names. These findings are kept with their meaning unknown.")
         decoded += add_fields(findings, judgments, model.name, fields, columns, log)
-    return decoded
+    return decoded, test_notes
