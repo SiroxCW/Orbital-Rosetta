@@ -8,6 +8,7 @@ import { formatCount, formatValue } from "../shared/format";
 import { Panel } from "../shared/Panel";
 import { Choice, Select } from "../shared/Select";
 import type { Field, Table } from "./api";
+import { IndependenceNote } from "./IndependenceNote";
 import { isDuplicate, numberAt, valueColumns } from "./records";
 import type { ValueColumn } from "./records";
 
@@ -135,6 +136,8 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
     [table, pickedParts, pickedTotal],
   );
   const labels = new Map(columns.map(({ column, label }) => [column, label]));
+  const shown = new Set(pickedTotal === null ? pickedParts : [...pickedParts, pickedTotal]);
+  const shownFields = [...new Set(columns.filter(({ column }) => shown.has(column)).map(({ field }) => field))];
   const choices = columns.map(({ column }) => ({ value: column, label: column }));
 
   return (
@@ -163,6 +166,7 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
             <EmptyState>No record holds all of these values.</EmptyState>
           ) : (
             <>
+              <IndependenceNote fields={shownFields} />
               <p className="mb-2 text-sm">
                 In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the
                 parts add up to the total within 1 %. Largest difference: {formatValue(result.largestDifference)}.

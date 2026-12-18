@@ -8,6 +8,7 @@ import { formatCount, formatValue } from "../shared/format";
 import { Panel } from "../shared/Panel";
 import { Select } from "../shared/Select";
 import type { Field, Table } from "./api";
+import { IndependenceNote } from "./IndependenceNote";
 import { illumination, isDuplicate, isLive, median, numberAt, timeIsChecked, valueColumns } from "./records";
 import type { ValueColumn } from "./records";
 
@@ -191,6 +192,7 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
         </EmptyState>
       ) : (
         <>
+          <IndependenceNote fields={[info.field]} />
           <p className="mb-2 text-sm">
             Median in sunlight: <strong>{formatValue(median(groups.sunlit) ?? 0)}</strong>. Median in shadow:{" "}
             <strong>{formatValue(median(groups.eclipse) ?? 0)}</strong>. Live records with a checked receive time

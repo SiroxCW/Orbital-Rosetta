@@ -70,7 +70,23 @@ function series(table: Table, column: string): Series {
   return result;
 }
 
+/** Many dots are drawn small and see-through, so a dense stretch stays readable. */
+function dotLook(visible: number): { size: number; opacity: number } {
+  if (visible > 5000) {
+    return { size: 2.5, opacity: 0.55 };
+  }
+  if (visible > 800) {
+    return { size: 4, opacity: 0.7 };
+  }
+  return { size: 7, opacity: 0.85 };
+}
+
 function option(data: Series, from: number | null): EChartsOption {
+  const visible = LIGHTS.reduce(
+    (count, light) => count + data.points[light.key].filter(([time]) => from === null || time >= from).length,
+    0,
+  );
+  const look = dotLook(visible);
   return {
     useUTC: true,
     grid: { left: 60, right: 20, top: 16, bottom: 30 },
@@ -96,8 +112,8 @@ function option(data: Series, from: number | null): EChartsOption {
       type: "scatter" as const,
       name: light.name,
       data: data.points[light.key],
-      symbolSize: 5,
-      itemStyle: { color: light.colour, opacity: 0.8 },
+      symbolSize: look.size,
+      itemStyle: { color: light.colour, opacity: look.opacity },
       progressive: 4000,
     })),
   };
