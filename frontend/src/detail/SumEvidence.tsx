@@ -32,12 +32,13 @@ function fit(table: Table, parts: string[], total: string): Fit {
   let equal = 0;
   let largestDifference = 0;
   for (let row = 0; row < table.row_count; row += 1) {
-    if (isDuplicate(table, row)) {
+    // Most records are of a different message type. Skip those before collecting the parts.
+    const totalValue = numberAt(table, total, row);
+    if (totalValue === null || isDuplicate(table, row)) {
       continue;
     }
-    const totalValue = numberAt(table, total, row);
     const partValues = parts.map((part) => numberAt(table, part, row));
-    if (totalValue === null || partValues.some((value) => value === null)) {
+    if (partValues.some((value) => value === null)) {
       continue;
     }
     const sum = partValues.reduce<number>((left, right) => left + (right ?? 0), 0);
