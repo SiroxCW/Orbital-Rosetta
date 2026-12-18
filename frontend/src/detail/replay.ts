@@ -4,12 +4,19 @@
 
 export type Vector = [number, number, number];
 
-/** Two messages further apart than this belong to two passes. */
-export const PASS_GAP_MS = 10 * 60 * 1000;
-/** Within a pass the replay runs this many times faster than the satellite flew. */
+/** Two messages further apart than this belong to two passes. The satellite is not flown from one to the other. */
+export const PASS_GAP_MS = 3 * 60 * 1000;
+/** Within a pass the replay runs this many times faster than the satellite flew, unless another speed is chosen. */
 export const SPEED = 30;
-/** Seconds on screen for the change from one pass to the next. */
-export const GAP_SECONDS = 1.2;
+/** Seconds on screen for the change from one pass to the next, at every speed: long enough to read the new time. */
+export const GAP_SECONDS = 1.8;
+/**
+ * A satellite in a low orbit passes over about 0.07 degrees of the globe in a
+ * second. Two positions that would need more than this, plus some room for
+ * the change from one orbit record to the next, are not joined by a flight.
+ */
+const MAX_DEGREES_PER_SECOND = 0.1;
+const ROOM_DEGREES = 1;
 
 const EARTH_KM = 6371;
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -28,25 +35,64 @@ export function onGlobe(latitude: number, longitude: number, heightKm = 0): Vect
   ];
 }
 
-/** True when the step from message `index` to the next one leads into another pass. */
-export function isGap(time: number[], index: number): boolean {
-  return time[index + 1] - time[index] > PASS_GAP_MS;
+/** The angle between two points as seen from the centre of the globe, in degrees. */
+export function angleBetween(from: Vector, to: Vector): number {
+  const cosine = (from[0] * to[0] + from[1] * to[1] + from[2] * to[2]) / (Math.hypot(...from) * Math.hypot(...to));
+  return (Math.acos(Math.min(1, Math.max(-1, cosine))) * 180) / Math.PI;
+}
+
+/**
+ * For each step from one message to the next: true when the satellite is not
+ * flown along it, because the next message belongs to another pass or lies
+ * further away than the satellite can have flown in that time. There the
+ * marker fades out and in, so it never jumps.
+ */
+export function breaksOf(time: number[], point: Vector[]): boolean[] {
+  return time.slice(0, -1).map((_, index) => {
+    const milliseconds = time[index + 1] - time[index];
+    const reach = ROOM_DEGREES + (milliseconds / 1000) * MAX_DEGREES_PER_SECOND;
+    return milliseconds > PASS_GAP_MS || angleBetween(point[index], point[index + 1]) > reach;
+  });
 }
 
 /** For each message the position of the first message of its pass. */
-export function passStarts(time: number[]): number[] {
-  const starts: number[] = [];
-  time.forEach((_, index) => {
-    starts.push(index === 0 || isGap(time, index - 1) ? index : starts[index - 1]);
+export function passStarts(breaks: boolean[]): number[] {
+  const starts = [0];
+  breaks.forEach((isBreak, index) => {
+    starts.push(isBreak ? index + 1 : starts[index]);
   });
   return starts;
 }
 
-/** Seconds on screen for each step from one message to the next. */
-export function stepSeconds(time: number[]): number[] {
-  return time
-    .slice(0, -1)
-    .map((_, index) => (isGap(time, index) ? GAP_SECONDS : (time[index + 1] - time[index]) / 1000 / SPEED));
+/** For each message the position of the last message of its pass. */
+export function passEnds(starts: number[]): number[] {
+  const ends = new Array<number>(starts.length);
+  for (let index = starts.length - 1; index >= 0; index -= 1) {
+    ends[index] = index === starts.length - 1 || starts[index + 1] !== starts[index] ? index : ends[index + 1];
+  }
+  return ends;
+}
+
+/** The first message of the pass with the most messages. Of two equal ones, the earlier. */
+export function longestPass(starts: number[]): number {
+  let longest = 0;
+  let most = 0;
+  starts.forEach((start, index) => {
+    if (index - start + 1 > most) {
+      most = index - start + 1;
+      longest = start;
+    }
+  });
+  return longest;
+}
+
+/**
+ * Seconds on screen for each step from one message to the next. Within a
+ * pass that is the flight time divided by `speed`. A break takes the same
+ * time at every speed.
+ */
+export function stepSeconds(time: number[], breaks: boolean[], speed: number): number[] {
+  return breaks.map((isBreak, index) => (isBreak ? GAP_SECONDS : (time[index + 1] - time[index]) / 1000 / speed));
 }
 
 /**
@@ -86,11 +132,11 @@ export interface Moment {
   opacity: number;
 }
 
-export function momentAt(time: number[], playhead: number): Moment {
-  const last = time.length - 1;
+export function momentAt(breaks: boolean[], playhead: number): Moment {
+  const last = breaks.length;
   const from = Math.min(last, Math.max(0, Math.floor(playhead)));
   const share = from === last ? 0 : Math.min(1, Math.max(0, playhead - from));
-  if (from === last || !isGap(time, from)) {
+  if (from === last || !breaks[from]) {
     return { from, to: Math.min(last, from + 1), share, opacity: 1 };
   }
   // Hours can lie between two passes. The satellite is not flown across

@@ -23,7 +23,7 @@ import { formatUtc } from "../shared/format";
 import { dotPicture, earthPicture, markerPicture } from "./globeLook";
 import { LIGHTS } from "./Lights";
 import type { LightKey } from "./Lights";
-import { breakText, isGap, momentAt, onArc, onGlobe, passStarts } from "./replay";
+import { breakText, momentAt, onArc, onGlobe, passStarts } from "./replay";
 import type { Vector } from "./replay";
 
 /** The moment of the replay. It is read in every drawn frame, so it is not React state. */
@@ -32,15 +32,18 @@ export interface Clock {
   playhead: number;
   /** The camera keeps the satellite in the middle. Dragging the globe ends it. */
   follow: boolean;
+  /** 1 as a rule. Below 1 the satellite and its trail are faded, while a looped pass starts over. */
+  dim: number;
 }
 
 /** The messages with a usable position, oldest first. */
 export interface GlobeTrack {
   count: number;
   time: number[];
-  /** [longitude, latitude] of the satellite. */
-  position: [number, number][];
-  height: (number | null)[];
+  /** Where the satellite was, on a globe of radius 1. */
+  point: Vector[];
+  /** For each step to the next message: true when the satellite is not flown along it. */
+  breaks: boolean[];
   /** [latitude, longitude] of the place that has the sun straight overhead. */
   sun: [number, number][];
   light: LightKey[];
@@ -51,6 +54,8 @@ const CAMERA_DISTANCE = 3.05;
 const CAMERA_MAX_LATITUDE = (55 * Math.PI) / 180;
 /** How fast the camera closes in on the satellite: the share of the way per second, roughly. */
 const FOLLOW_RATE = 1.6;
+/** Between two passes the camera turns faster, so it is at the new place when the satellite appears there. */
+const BREAK_FOLLOW_RATE = 3.5;
 /** The trail between two messages is drawn in this many pieces, so it bends around the globe. */
 const ARC_PIECES = 6;
 
@@ -109,11 +114,8 @@ function emptyGeometry(points: number, coloured: boolean): BufferGeometry {
 }
 
 function buildWorld(track: GlobeTrack, pictures: Pictures): World {
-  // A message without a height is drawn on the ground.
-  const point = track.position.map(([longitude, latitude], index) =>
-    onGlobe(latitude, longitude, track.height[index] ?? 0),
-  );
-  const starts = passStarts(track.time);
+  const point = track.point;
+  const starts = passStarts(track.breaks);
   const longest = starts.reduce((most, start, index) => Math.max(most, index - start + 1), 1);
   const trailPoints = (longest - 1) * ARC_PIECES + 2;
 
@@ -212,6 +214,8 @@ interface Shown {
   /** The point of the trail that was moved to the satellite, or -1. */
   moved: number;
   text: string;
+  /** The text of the notice between two passes, or "". */
+  notice: string;
   cameraSet: boolean;
 }
 
@@ -256,26 +260,24 @@ function followSatellite(camera: Camera, here: Vector, share: number): void {
   camera.lookAt(0, 0, 0);
 }
 
-/** The time at the playhead, and during the change to another pass how long the break was. */
-function labelText(track: GlobeTrack, playhead: number, from: number, to: number, share: number): string {
-  const millis = track.time[from] + (track.time[to] - track.time[from]) * share;
-  const time = formatUtc(`${new Date(millis).toISOString().slice(0, 19)}Z`);
+const timeText = (millis: number) => formatUtc(`${new Date(millis).toISOString().slice(0, 19)}Z`);
+
+/** The step the playhead is in when that step is a break between two passes, or -1. */
+function breakAt(track: GlobeTrack, playhead: number): number {
   const step = Math.floor(playhead);
-  if (step >= track.count - 1 || playhead === step || !isGap(track.time, step)) {
-    return time;
-  }
-  const pause = breakText(track.time[step + 1] - track.time[step]);
-  return from === step ? `${time}\nNext pass ${pause} later` : `${time}\n${pause} later`;
+  return step < track.count - 1 && playhead > step && track.breaks[step] ? step : -1;
 }
 
 interface SceneProps {
   track: GlobeTrack;
   clock: RefObject<Clock>;
   label: RefObject<HTMLParagraphElement | null>;
+  /** Shown over the globe while the satellite changes to another pass. */
+  banner: RefObject<HTMLDivElement | null>;
   onDrag: () => void;
 }
 
-function Scene({ track, clock, label, onDrag }: SceneProps) {
+function Scene({ track, clock, label, banner, onDrag }: SceneProps) {
   const { camera, gl } = useThree();
   const pictures = useMemo<Pictures>(
     () => ({ day: earthPicture(false), night: earthPicture(true), marker: markerPicture(), dot: dotPicture() }),
@@ -284,9 +286,9 @@ function Scene({ track, clock, label, onDrag }: SceneProps) {
   useEffect(() => () => Object.values(pictures).forEach((picture) => picture.dispose()), [pictures]);
   const world = useMemo(() => buildWorld(track, pictures), [track, pictures]);
   useEffect(() => () => disposeWorld(world), [world]);
-  const shown = useRef<Shown>({ pass: -1, moved: -1, text: "", cameraSet: false });
+  const shown = useRef<Shown>({ pass: -1, moved: -1, text: "", notice: "", cameraSet: false });
   useEffect(() => {
-    shown.current = { pass: -1, moved: -1, text: "", cameraSet: false };
+    shown.current = { pass: -1, moved: -1, text: "", notice: "", cameraSet: false };
   }, [world]);
 
   useEffect(() => {
@@ -309,9 +311,11 @@ function Scene({ track, clock, label, onDrag }: SceneProps) {
   // drawn, and never through React state: that is what keeps it smooth.
   useFrame((_, seconds) => {
     const playhead = Math.min(clock.current.playhead, track.count - 1);
-    const { from, to, share, opacity } = momentAt(track.time, playhead);
+    const { from, to, share, opacity: passOpacity } = momentAt(track.breaks, playhead);
     const here = onArc(world.point[from], world.point[to], share);
     const now = shown.current;
+    const opacity = passOpacity * clock.current.dim;
+    const pause = breakAt(track, playhead);
 
     world.marker.position.set(...here);
     world.marker.material.opacity = opacity;
@@ -323,14 +327,31 @@ function Scene({ track, clock, label, onDrag }: SceneProps) {
     (world.surface.uniforms.sun.value as Vector3).set(x, y, z).normalize();
 
     if (clock.current.follow) {
-      followSatellite(camera, here, now.cameraSet ? 1 - Math.exp(-seconds * FOLLOW_RATE) : 1);
+      // During a break the camera already turns to where the next pass starts.
+      const aim = pause < 0 ? here : world.point[pause + 1];
+      const rate = pause < 0 ? FOLLOW_RATE : BREAK_FOLLOW_RATE;
+      followSatellite(camera, aim, now.cameraSet ? 1 - Math.exp(-seconds * rate) : 1);
       now.cameraSet = true;
     }
 
-    const text = labelText(track, playhead, from, to, share);
+    const text = timeText(track.time[from] + (track.time[to] - track.time[from]) * share);
     if (text !== now.text && label.current !== null) {
       label.current.textContent = text;
       now.text = text;
+    }
+    // The new date and time, large, while the satellite is away.
+    const notice =
+      pause < 0
+        ? ""
+        : `${timeText(track.time[pause + 1])}\n${breakText(track.time[pause + 1] - track.time[pause])} later`;
+    if (banner.current !== null) {
+      if (notice !== now.notice && notice !== "") {
+        const [time, later] = notice.split("\n");
+        banner.current.children[0].textContent = time;
+        banner.current.children[1].textContent = later;
+      }
+      now.notice = notice;
+      banner.current.style.opacity = pause < 0 ? "0" : String(Math.min(1, (1 - passOpacity) * 2.5));
     }
   });
 
@@ -369,6 +390,7 @@ interface ReplayGlobeProps {
  */
 export default function ReplayGlobe({ track, clock, onDrag, description }: ReplayGlobeProps) {
   const label = useRef<HTMLParagraphElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
   return (
     <div
       role="img"
@@ -376,12 +398,19 @@ export default function ReplayGlobe({ track, clock, onDrag, description }: Repla
       className="map-frame relative h-full min-h-[22rem] cursor-grab overflow-hidden active:cursor-grabbing"
     >
       <Canvas camera={{ fov: 40, position: [CAMERA_DISTANCE, 0, 0] }} dpr={[1, 2]}>
-        <Scene track={track} clock={clock} label={label} onDrag={onDrag} />
+        <Scene track={track} clock={clock} label={label} banner={banner} onDrag={onDrag} />
       </Canvas>
-      <p
-        ref={label}
-        className="pointer-events-none absolute left-3 top-3 whitespace-pre-line font-mono text-sm text-ink"
-      />
+      <p ref={label} className="pointer-events-none absolute left-3 top-3 font-mono text-sm text-ink" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        {/* On a dark plate: the points of all messages behind it would make the time hard to read. */}
+        <div
+          ref={banner}
+          className="flex flex-col items-center gap-2 border border-axis bg-page/90 px-8 py-5 text-center opacity-0"
+        >
+          <p className="readout" style={{ fontSize: "clamp(1.6rem, 2.6vw, 2.8rem)" }} />
+          <p className="font-mono text-sm tracking-widest text-accent uppercase" />
+        </div>
+      </div>
     </div>
   );
 }

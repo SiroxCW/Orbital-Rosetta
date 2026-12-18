@@ -13,7 +13,8 @@ import type { LightKey } from "./Lights";
 import { nightOutline } from "./night";
 import { isLive, meaningIsKnown, numberAt, textAt, timeIsBad, valueColumns } from "./records";
 import type { ValueColumn } from "./records";
-import { advance, SPEED, stepSeconds } from "./replay";
+import { advance, breaksOf, longestPass, onGlobe, passEnds, passStarts, SPEED, stepSeconds } from "./replay";
+import type { Vector } from "./replay";
 import type { Clock } from "./ReplayGlobe";
 import { ReplayPlot } from "./ReplayPlot";
 import { worldLook } from "./worldMap";
@@ -62,6 +63,11 @@ class GlobeGuard extends Component<GlobeGuardProps, { failed: boolean }> {
 
 /** How many times faster than the satellite flew the replay can run within a pass. */
 const SPEEDS = [10, 30, 60, 120];
+/** A satellite in a low orbit flies between these heights. A position outside them cannot be right. */
+const LOWEST_KM = 150;
+const HIGHEST_KM = 2000;
+/** Seconds for the satellite to fade out, and to fade in again, when a looped pass starts over. */
+const LOOP_FADE_SECONDS = 0.6;
 
 interface ChoiceProps<Value> {
   label: string;
@@ -123,8 +129,14 @@ interface Track {
   height: (number | null)[];
   row: number[];
   sun: [number, number][];
+  /** Where the satellite was, on a globe of radius 1. */
+  point: Vector[];
+  /** For each step to the next message: true when the satellite is not flown along it. */
+  breaks: boolean[];
   /** Left out because the receive time failed the check against the orbit. */
   bad: number;
+  /** Left out because the calculated height is impossible for this kind of orbit. */
+  impossible: number;
 }
 
 function lightOf(text: string | null): LightKey {
@@ -135,10 +147,14 @@ function readTrack(table: OrbitTable): Track {
   const rows: number[] = [];
   const millis = new Map<number, number>();
   let bad = 0;
+  let impossible = 0;
   for (let row = 0; row < table.row_count; row += 1) {
     const time = textAt(table, "frame_utc", row);
+    const height = numberAt(table, "rx_alt_km", row);
     if (timeIsBad(table, row)) {
       bad += 1;
+    } else if (height !== null && (height < LOWEST_KM || height > HIGHEST_KM)) {
+      impossible += 1;
     } else if (time !== null && numberAt(table, "rx_lat", row) !== null && numberAt(table, "rx_lon", row) !== null) {
       rows.push(row);
       millis.set(row, utcMillis(time));
@@ -146,9 +162,17 @@ function readTrack(table: OrbitTable): Track {
   }
   // The file is not sorted by time once messages were added to it.
   rows.sort((left, right) => (millis.get(left) ?? 0) - (millis.get(right) ?? 0));
+  const time = rows.map((row) => millis.get(row) ?? 0);
+  // A message without a height is drawn on the ground.
+  const point = rows.map((row) =>
+    onGlobe(numberAt(table, "rx_lat", row) ?? 0, numberAt(table, "rx_lon", row) ?? 0, numberAt(table, "rx_alt_km", row) ?? 0),
+  );
   return {
     count: rows.length,
-    time: rows.map((row) => millis.get(row) ?? 0),
+    time,
+    point,
+    breaks: breaksOf(time, point),
+    impossible,
     timeText: rows.map((row) => textAt(table, "frame_utc", row) ?? ""),
     position: rows.map((row) => [numberAt(table, "rx_lon", row) ?? 0, numberAt(table, "rx_lat", row) ?? 0]),
     light: rows.map((row) => lightOf(textAt(table, "rx_illum", row))),
@@ -266,13 +290,16 @@ function Replay({ track, fields, decoded }: ReplayProps) {
   const [wantsFlat, setWantsFlat] = useState(false);
   const [dragged, setDragged] = useState(false);
   const [speed, setSpeed] = useState(SPEED);
-  const clock = useRef<Clock>({ playhead: 0, follow: true });
+  const [onePass, setOnePass] = useState(false);
+  const clock = useRef<Clock>({ playhead: 0, follow: true, dim: 1 });
+  const starts = useMemo(() => passStarts(track.breaks), [track]);
+  const ends = useMemo(() => passEnds(starts), [starts]);
   const columns = useMemo(
     () => (fields === null || decoded === null ? [] : listedColumns(fields, decoded)),
     [fields, decoded],
   );
   const records = useMemo(() => (decoded === null ? null : recordsByMessage(decoded)), [decoded]);
-  const steps = useMemo(() => stepSeconds(track.time), [track]);
+  const steps = useMemo(() => stepSeconds(track.time, track.breaks, speed), [track, speed]);
   // The file can shrink between two loads, for example after a new download.
   const index = Math.min(chosen, last);
   const flat = wantsFlat || !globeWorks;
@@ -283,16 +310,33 @@ function Replay({ track, fields, decoded }: ReplayProps) {
       return;
     }
     let frame = 0;
-    let before = performance.now();
-    let told = before;
+    let lastFrame = performance.now();
+    let told = lastFrame;
+    // In a looped pass: the seconds since the satellite reached the end.
+    let away = 0;
     const tick = (now: number) => {
       // A tab in the background gets no frames. The replay does not leap
       // ahead when it comes back.
-      const seconds = Math.max(0, Math.min(0.1, (now - before) / 1000));
-      before = now;
-      const playhead = advance(steps, clock.current.playhead, (seconds * speed) / SPEED);
+      const seconds = Math.max(0, Math.min(0.1, (now - lastFrame) / 1000));
+      lastFrame = now;
+      const before = Math.min(last, Math.max(0, Math.floor(clock.current.playhead)));
+      let playhead = advance(steps, clock.current.playhead, seconds);
+      if (onePass) {
+        // The pass of the chosen message is flown again and again. At its
+        // end the satellite fades out, starts over and fades in.
+        const end = ends[before];
+        if (clock.current.playhead >= end) {
+          away += seconds;
+          clock.current.dim = Math.max(0, 1 - away / LOOP_FADE_SECONDS);
+          playhead = away >= LOOP_FADE_SECONDS ? starts[before] : end;
+          away = away >= LOOP_FADE_SECONDS ? 0 : away;
+        } else {
+          clock.current.dim = Math.min(1, clock.current.dim + seconds / LOOP_FADE_SECONDS);
+          playhead = Math.min(end, playhead);
+        }
+      }
       clock.current.playhead = playhead;
-      if (playhead >= last) {
+      if (!onePass && playhead >= last) {
         setChosen(last);
         setPlaying(false);
         return;
@@ -304,8 +348,13 @@ function Replay({ track, fields, decoded }: ReplayProps) {
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
-  }, [playing, steps, last, speed]);
+    const shownClock = clock.current;
+    return () => {
+      window.cancelAnimationFrame(frame);
+      // A pause in the middle of the fade does not leave the satellite half visible.
+      shownClock.dim = 1;
+    };
+  }, [playing, steps, last, onePass, starts, ends]);
 
   const followAgain = () => {
     clock.current.follow = true;
@@ -317,12 +366,20 @@ function Replay({ track, fields, decoded }: ReplayProps) {
     setChosen(position);
   };
   const play = () => {
-    if (index >= last) {
+    if (index >= last && !onePass) {
       moveTo(0);
     } else {
       followAgain();
     }
     setPlaying(true);
+  };
+  const chooseMode = (single: boolean) => {
+    setOnePass(single);
+    if (single) {
+      // The pass with the most messages shows the longest flight.
+      moveTo(longestPass(starts));
+      setPlaying(true);
+    }
   };
   const onDrag = useCallback(() => setDragged(true), []);
   const light = LIGHTS.find((candidate) => candidate.key === track.light[index]);
@@ -394,6 +451,25 @@ function Replay({ track, fields, decoded }: ReplayProps) {
             </div>
           )}
           <div>
+            <p className="instrument-label">Replay</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <Choice
+                label="What is replayed"
+                value={onePass ? "one" : "all"}
+                options={[
+                  { value: "all", label: "All passes" },
+                  { value: "one", label: "One pass" },
+                ]}
+                choose={(mode) => chooseMode(mode === "one")}
+              />
+              {onePass && (
+                <span className="text-xs text-muted">
+                  {formatAmount(ends[index] - starts[index] + 1, "message")}, in a loop
+                </span>
+              )}
+            </div>
+          </div>
+          <div>
             <p className="instrument-label">Speed</p>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <Choice
@@ -450,9 +526,11 @@ function Replay({ track, fields, decoded }: ReplayProps) {
         its height the satellite is still in sunlight some way into the night side. Faint dots are all messages.
         {flat
           ? " Coloured dots are the messages of the 30 minutes before the chosen moment."
-          : " A coloured dot appears where the satellite was when a message of the current pass was received. Between two messages the satellite is moved along its way, between two passes it fades out and in. Drag the globe to turn it."}
+          : " A coloured dot appears where the satellite was when a message of the current pass was received. Between two messages the satellite is moved along its way. When the next message is more than 3 minutes away, the satellite fades out and appears at the new place. One pass plays the pass of the chosen message in a loop, at first the one with the most messages. Drag the globe to turn it."}
         {track.bad > 0 &&
           ` ${formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.`}
+        {track.impossible > 0 &&
+          ` ${formatAmount(track.impossible, "message")} left out because the calculated height is below ${LOWEST_KM} km or above ${formatCount(HIGHEST_KM)} km.`}
       </p>
     </>
   );

@@ -101,8 +101,10 @@ Every decoded value over time for one satellite, for example battery voltages an
 A globe that shows where the satellite was at the moment each message was received. It can be turned by dragging. A slider and a Play button go through the messages in the order they arrived. Beside the globe are the decoded values of the chosen message and the speed of the replay. A switch shows the same on a flat map, for a browser that cannot draw the globe.
 
 - The positions are calculated from the orbit history, with the orbit record closest in time for each message. They are not measured.
-- The messages of the current pass are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow. A pass ends where the next message is more than 10 minutes away. On the flat map these are the messages of the 30 minutes before the chosen moment.
-- While it plays, the satellite is moved along the arc between two messages of a pass, 10 to 120 times faster than it flew, as chosen. This is drawn, not calculated from the orbit again. Between two passes nothing is flown: the satellite fades out, and fades in where the next pass starts, with the new time.
+- The messages of the current pass are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow. A pass ends where the next message is more than 3 minutes away, or further away than the satellite can have flown in that time. On the flat map these are the messages of the 30 minutes before the chosen moment.
+- While it plays, the satellite is moved along the arc between two messages of a pass, 10 to 120 times faster than it flew, as chosen. This is drawn, not calculated from the orbit again. Between two passes nothing is flown: the satellite fades out, the new date and time are shown large, and it fades in where the next pass starts.
+- "One pass" plays a single pass in a loop, at first the one with the most messages.
+- Messages whose calculated height is below 150 km or above 2,000 km are left out, and the view says how many.
 - The night side of the Earth is shaded for the chosen moment. This is night on the ground. It is not the satellite's shadow: at its height the satellite is still in sunlight some way into the night side.
 - Messages whose receive time does not fit the orbit are left out, and the view says how many.
 - Below the map, one decoded value is plotted record after record. There the stretches are shaded in which the satellite itself was in Earth's shadow, as calculated from its orbit.
