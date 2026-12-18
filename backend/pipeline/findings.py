@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.pipeline.candidates import Candidate, MessageType
+from backend.pipeline.message_types import has_no_header
 from backend.pipeline.model import Model
 
 FORMULA = re.compile(r"raw(?: ([*/]) (\d+(?:\.\d+)?))?")
@@ -218,7 +219,8 @@ def column_name(name: str, unit: str, taken: set[str]) -> str:
 def to_field(finding: Finding, reading: Reading, judgment: Judgment | None, model_name: str, taken: set[str]) -> dict:
     """One entry of fields.json. Without a usable judgment the meaning stays unknown."""
     candidate, message_type = reading.candidate, finding.message_type
-    record = f"{message_type.label} payload ({message_type.length} B, starts after the radio header)"
+    start = "the whole message, which has no radio header" if has_no_header(message_type.label) else "starts after the radio header"
+    record = f"{message_type.label} payload ({message_type.length} B, {start})"
     if judgment is None or judgment.name is None:
         name = f"{reading.role} at offset {candidate.offset} (meaning unknown)"
         unit, formula, confidence = "", "raw", "none"

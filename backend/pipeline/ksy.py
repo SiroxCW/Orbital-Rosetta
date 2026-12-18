@@ -4,6 +4,9 @@ The file describes one received message: the AX.25 radio header, then the
 payload. It names only the fields that passed a test. All other bytes stay
 without a name. Whether the file is right is not decided here: step 6
 compiles it and compares what it decodes with decoded.csv.
+
+Messages without a radio header are not described yet. Fields found in them
+are in fields.json and decoded.csv, but not in this file.
 """
 
 import json
@@ -12,6 +15,7 @@ from typing import Any
 
 from backend.pipeline.candidates import kind_width
 from backend.pipeline.framing import CHECKSUM_LENGTH, Parsed
+from backend.pipeline.message_types import base_label, has_no_header
 from backend.pipeline.outputs import DATA_CREDIT
 from backend.pipeline.physics import DecodedColumn
 
@@ -77,10 +81,13 @@ def decoder_id(norad: int) -> str:
 
 
 def type_layouts(
-    parsed: list[Parsed], labels: list[str], markers: dict[int, list[int]], columns: list[DecodedColumn]
+    parsed: list[Parsed], labels: list[str], markers: dict[str, list[int]], columns: list[DecodedColumn]
 ) -> list[TypeLayout]:
-    """One layout for every message type that holds an identified field."""
-    members: dict[str, list[Parsed]] = {column.label: [] for column in columns}
+    """One layout for every message type with a radio header that holds an identified field.
+
+    `markers` holds, for the label of a length group, the offsets of its marker bytes.
+    """
+    members: dict[str, list[Parsed]] = {column.label: [] for column in columns if not has_no_header(column.label)}
     for item, label in zip(parsed, labels):
         if label in members:
             members[label].append(item)
@@ -91,7 +98,7 @@ def type_layouts(
             TypeLayout(
                 label=label,
                 length=length,
-                markers=[(offset, group[0].payload[offset]) for offset in markers.get(length, [])],
+                markers=[(offset, group[0].payload[offset]) for offset in markers.get(base_label(group[0]), [])],
                 checksum_seen=any(item.had_checksum for item in group),
                 columns=[column for column in columns if column.label == label],
             )
