@@ -5,12 +5,14 @@ Run from the repository root:
 """
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+from backend.api.satellites import ApiError, current_status, on_shortlist, satellites_answer
+from backend.api.settings import Settings
+from backend.check.checks import schema_problems
 
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
@@ -20,8 +22,27 @@ def error_response(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"error": message})
 
 
-def build_api_router() -> APIRouter:
+def checked(answer: dict[str, Any], schema_name: str) -> dict[str, Any]:
+    """The start page relies on the shape, so no answer leaves without this check."""
+    problems = schema_problems(answer, schema_name)
+    if problems:
+        raise ApiError(500, f"The answer breaks the contract ({schema_name}): {problems[0]}")
+    return answer
+
+
+def build_api_router(settings: Settings) -> APIRouter:
     router = APIRouter(prefix="/api")
+
+    # The calls of contracts/README.md, section 5.
+    @router.get("/satellites")
+    def list_satellites() -> dict[str, Any]:
+        return checked(satellites_answer(settings), "api_satellites.schema.json")
+
+    # norad is taken as text: a number FastAPI cannot read would be answered
+    # in FastAPI's own error shape instead of the contract's.
+    @router.get("/satellites/{norad}/status")
+    def satellite_status(norad: str) -> dict[str, Any]:
+        return checked(current_status(settings, on_shortlist(settings, norad)), "status.schema.json")
 
     # Must stay the last route of this router. Without it an unknown API path
     # would fall through to the frontend and answer with a page.
@@ -52,15 +73,25 @@ def frontend_response(dist: Path, path: str) -> Response:
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
-def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.load()
     app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None)
-    app.include_router(build_api_router())
+    app.include_router(build_api_router(settings))
+
+    @app.exception_handler(ApiError)
+    def api_error(_request: Request, error: ApiError) -> JSONResponse:
+        return error_response(error.status_code, error.message)
+
+    @app.exception_handler(Exception)
+    def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
+        # The server logs the full error. The answer keeps the contract's shape.
+        return error_response(500, f"The server failed: {type(error).__name__}: {error}")
 
     # The folder is looked up on every request, because a deployment swaps it
     # while the server runs.
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str) -> Response:
-        return frontend_response(frontend_dist, path)
+        return frontend_response(settings.frontend_dist, path)
 
     return app
 
