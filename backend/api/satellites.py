@@ -5,18 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.api.errors import ApiError
+from backend.api.runs import Runs
 from backend.api.settings import Settings
-from backend.api.status import Status, make_status, now_utc, status_path
-from backend.check.checks import norad_problems, read_checked_json, status_rule_problems
-
-
-class ApiError(Exception):
-    """Ends a request with an answer in the shape of contracts/examples/api/error.json."""
-
-    def __init__(self, status_code: int, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.message = message
+from backend.api.status import Status, make_status, now_utc, read_status
+from backend.check.checks import norad_problems, read_checked_json
 
 
 @dataclass(frozen=True)
@@ -68,27 +61,20 @@ def read_own_json(path: Path, schema_name: str, shown: str, norad: int) -> tuple
     return value, None
 
 
-def read_status(settings: Settings, norad: int) -> tuple[Status | None, str | None]:
-    """What status.json says, or the reason why it cannot be used."""
-    path = status_path(settings.results_dir, norad)
-    if not path.is_file():
-        return make_status(norad, "not_checked"), None
-    status, problems = read_checked_json(path, "status.schema.json")
-    problems = problems or status_rule_problems(status, norad)
-    if problems:
-        return None, f"The file results/{norad}/status.json breaks the contract: {problems[0]}"
-    return status, None
-
-
-def read_satellite(settings: Settings, norad: int) -> Satellite:
+def read_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
     """A broken file of one satellite must not take the whole list down. The
     satellite is reported as failed instead, with the file in the message."""
-    status, problem = read_status(settings, norad)
+    status, problem = read_status(settings.results_dir, norad)
     if status is None:
         return Satellite(make_status(norad, "failed", message=problem or ""), None, None)
     data, results = settings.data_dir / str(norad), settings.results_dir / str(norad)
     meta, meta_problem = read_own_json(data / "meta.json", "meta.schema.json", f"data/{norad}/meta.json", norad)
     if status["state"] == "running":
+        if runs.died(norad):
+            # Without this the start page would wait forever and offer no button.
+            message = "The run stopped before it finished. Start it again."
+            stopped = make_status(norad, "failed", message=message, started_at_utc=status["started_at_utc"])
+            return Satellite(stopped, meta, None)
         # A running chain is rewriting the files. Its progress comes first.
         return Satellite(status, meta, None)
     if meta_problem:
@@ -103,8 +89,8 @@ def read_satellite(settings: Settings, norad: int) -> Satellite:
     return Satellite(status, meta, fields)
 
 
-def current_status(settings: Settings, norad: int) -> Status:
-    return read_satellite(settings, norad).status
+def current_status(settings: Settings, runs: Runs, norad: int) -> Status:
+    return read_satellite(settings, runs, norad).status
 
 
 def list_entry(norad: int, satellite: Satellite, shortlist_entry: dict[str, Any] | None) -> dict[str, Any]:
@@ -131,10 +117,10 @@ def list_entry(norad: int, satellite: Satellite, shortlist_entry: dict[str, Any]
     }
 
 
-def satellites_answer(settings: Settings) -> dict[str, Any]:
+def satellites_answer(settings: Settings, runs: Runs) -> dict[str, Any]:
     entries = shortlist_entries(settings)
     satellites = [
-        list_entry(norad, read_satellite(settings, norad), entries.get(norad))
+        list_entry(norad, read_satellite(settings, runs, norad), entries.get(norad))
         for norad in shortlist_numbers(settings)
     ]
     return {"generated_utc": now_utc(), "satellites": satellites}

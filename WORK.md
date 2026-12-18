@@ -148,6 +148,10 @@ frontend:    cd frontend && npm install && npm run dev
 
 `data/` and `results/` are created while the app runs. They are not committed.
 
+When a command fails after "Decode" was pressed, the status shows the last
+line of its error output. Everything else the command printed is in
+`results/.runs/<norad>.log`.
+
 How a mismatch is prevented:
 
 - If you write a contract file, your tests check your output against

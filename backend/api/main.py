@@ -4,13 +4,17 @@ Run from the repository root:
     uv run uvicorn backend.api.main:app --reload --port 8010
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-from backend.api.satellites import ApiError, current_status, on_shortlist, satellites_answer
+from backend.api.errors import ApiError
+from backend.api.runs import Runs, start_shortlist_if_needed
+from backend.api.satellites import current_status, on_shortlist, satellites_answer
 from backend.api.settings import Settings
 from backend.check.checks import schema_problems
 
@@ -30,19 +34,38 @@ def checked(answer: dict[str, Any], schema_name: str) -> dict[str, Any]:
     return answer
 
 
-def build_api_router(settings: Settings) -> APIRouter:
+def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     router = APIRouter(prefix="/api")
+
+    def status_of(norad: int) -> dict[str, Any]:
+        return checked(current_status(settings, runs, norad), "status.schema.json")
+
+    def start(norad_text: str, mode: str) -> JSONResponse:
+        norad = on_shortlist(settings, norad_text)
+        started = runs.start(norad, mode)
+        if started is None:
+            # A run is already active. No second one is started.
+            return JSONResponse(status_of(norad), status_code=200)
+        return JSONResponse(checked(started, "status.schema.json"), status_code=202)
 
     # The calls of contracts/README.md, section 5.
     @router.get("/satellites")
     def list_satellites() -> dict[str, Any]:
-        return checked(satellites_answer(settings), "api_satellites.schema.json")
+        return checked(satellites_answer(settings, runs), "api_satellites.schema.json")
 
     # norad is taken as text: a number FastAPI cannot read would be answered
     # in FastAPI's own error shape instead of the contract's.
     @router.get("/satellites/{norad}/status")
     def satellite_status(norad: str) -> dict[str, Any]:
-        return checked(current_status(settings, on_shortlist(settings, norad)), "status.schema.json")
+        return status_of(on_shortlist(settings, norad))
+
+    @router.post("/satellites/{norad}/check")
+    def start_check(norad: str) -> JSONResponse:
+        return start(norad, "check")
+
+    @router.post("/satellites/{norad}/decode")
+    def start_decode(norad: str) -> JSONResponse:
+        return start(norad, "decode")
 
     # Must stay the last route of this router. Without it an unknown API path
     # would fall through to the frontend and answer with a page.
@@ -75,8 +98,17 @@ def frontend_response(dist: Path, path: str) -> Response:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.load()
-    app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None)
-    app.include_router(build_api_router(settings))
+    runs = Runs(settings)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # Here and not at import, so that importing this module starts nothing.
+        start_shortlist_if_needed(settings)
+        yield
+
+    app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.runs = runs
+    app.include_router(build_api_router(settings, runs))
 
     @app.exception_handler(ApiError)
     def api_error(_request: Request, error: ApiError) -> JSONResponse:

@@ -195,6 +195,9 @@ Schema: `schemas/status.schema.json`.
   | 5 | Write outputs |
   | 6 | Test decoder |
 
+- Right before it starts the pipeline, the API writes `running` with stage
+  `pipeline` and with `step` and `step_name` `null`, which the pipeline then
+  replaces with step 1.
 - `message` is one plain sentence for the user. It is `""` when there is
   nothing to say.
 - `fields_found` is the number of entries in `fields.json` at this moment.
