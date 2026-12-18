@@ -50,6 +50,17 @@ def steady_rate(message_type: MessageType, candidate: Candidate, pairs: list[int
     return (rate, share) if share >= MIN_STEADY_SHARE else None
 
 
+def follows_receive_time(message_type: MessageType) -> bool:
+    """Does the type hold a counter that grows in step with the receive time? Then its messages are live."""
+    pairs = neighbour_pairs(message_type.members)
+    if len(pairs) < MIN_PAIRS:
+        return False
+    return any(
+        candidate.width == 2 and steady_rate(message_type, candidate, pairs) is not None
+        for candidate in message_type.candidates
+    )
+
+
 def long_pairs(message_type: MessageType) -> list[int]:
     """Indexes i where member i + 1 was received later, but at most two days later."""
     members = message_type.members
