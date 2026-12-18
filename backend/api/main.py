@@ -90,6 +90,14 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     def satellite_log(norad: str) -> dict[str, Any]:
         return detail.text_answer(settings, runs, on_shortlist(settings, norad), "log.md")
 
+    @router.get("/satellites/{norad}/run-log")
+    def satellite_run_log(norad: str) -> dict[str, Any]:
+        return detail.run_log_answer(settings, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/examples")
+    def satellite_examples(norad: str) -> dict[str, Any]:
+        return detail.examples_answer(settings, on_shortlist(settings, norad))
+
     @router.get("/satellites/{norad}/report")
     def satellite_report(norad: str) -> dict[str, Any]:
         return detail.text_answer(settings, runs, on_shortlist(settings, norad), "report.md")

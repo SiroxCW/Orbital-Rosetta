@@ -11,10 +11,12 @@ export function Confidence({ text }: { text: string }) {
     return <span>{text}</span>;
   }
   const filled = LEVELS.indexOf(level);
+  // One note in brackets is shown without them. Anything longer, such as
+  // "(rate), medium (absolute)", is shown as the result wrote it.
   const note = text
     .slice(level.length)
     .trim()
-    .replace(/^\((.*)\)$/, "$1");
+    .replace(/^\(([^()]*)\)$/, "$1");
   return (
     <div>
       <div className="flex items-center gap-2">

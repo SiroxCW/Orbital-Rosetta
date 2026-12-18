@@ -44,7 +44,7 @@ def data_file(settings: Settings, norad: int, name: str) -> Path:
 
 def result_file(settings: Settings, runs: Runs, norad: int, name: str) -> Path:
     """A result file of the satellite: from the app's own results, or from
-    the result made by hand while no run of the app has finished."""
+    the result made by hand while the app has no decoded result."""
     return read_satellite(settings, runs, norad).result_dir(settings) / name
 
 
@@ -133,15 +133,24 @@ def read_frame_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
+def frame_lines(settings: Settings, norad: int) -> list[str]:
+    path = existing(data_file(settings, norad, "frames.csv"), "frames.csv")
+    return cached(path, read_frame_lines)
+
+
+def frame_parts(lines: list[str], row: int) -> list[str]:
+    parts = lines[row].split("|")
+    if len(parts) != 4:
+        raise ApiError(500, f"frames.csv, row {row}: {len(parts)} parts instead of 4.")
+    return parts
+
+
 def frame_answer(settings: Settings, norad: int, row_text: str) -> dict[str, Any]:
     """One message as it was received: row `row` of frames.csv."""
-    path = existing(data_file(settings, norad, "frames.csv"), "frames.csv")
-    lines: list[str] = cached(path, read_frame_lines)
+    lines = frame_lines(settings, norad)
     if not (row_text.isascii() and row_text.isdigit()) or int(row_text) >= len(lines):
         raise ApiError(404, f"frames.csv has no row {row_text}. It has {len(lines)} rows, counted from 0.")
-    parts = lines[int(row_text)].split("|")
-    if len(parts) != 4:
-        raise ApiError(500, f"frames.csv, row {row_text}: {len(parts)} parts instead of 4.")
+    parts = frame_parts(lines, int(row_text))
     return {
         "row": int(row_text),
         "received": parts[0],
@@ -149,6 +158,61 @@ def frame_answer(settings: Settings, norad: int, row_text: str) -> dict[str, Any
         "observation_id": parts[2] or None,
         "observer": parts[3],
     }
+
+
+# --- example messages as text ------------------------------------------------
+
+# Stands for a byte that is not a printable character.
+NOT_PRINTABLE = "·"
+
+
+def as_text(message: bytes) -> str:
+    """The bytes read as text: letters, digits, signs and spaces as they are,
+    every other byte as a dot in mid height. One character per byte."""
+    return "".join(chr(byte) if 0x20 <= byte <= 0x7E else NOT_PRINTABLE for byte in message)
+
+
+def example_rows(messages: list[str], count: int) -> list[int]:
+    """Rows spread over the whole file, each with a different message. Fewer
+    than `count` when the file does not hold that many different messages."""
+    if not messages:
+        return []
+    last = len(messages) - 1
+    starts = sorted({round(index * last / max(count - 1, 1)) for index in range(count)})
+    taken: set[str] = set()
+    rows: list[int] = []
+    for start in starts:
+        # The message at the start may be a copy of one already taken.
+        for row in [*range(start, len(messages)), *range(start)]:
+            if messages[row] not in taken:
+                taken.add(messages[row])
+                rows.append(row)
+                break
+    return sorted(rows)
+
+
+def examples_answer(settings: Settings, norad: int) -> dict[str, Any]:
+    """Three messages of the satellite read as text. They show what it sends
+    when the pipeline found nothing to decode."""
+    lines = frame_lines(settings, norad)
+    parts = [frame_parts(lines, row) for row in range(len(lines))]
+    messages = []
+    for row in example_rows([part[1].lower() for part in parts], 3):
+        received, hex_text, _observation, observer = parts[row]
+        try:
+            message = bytes.fromhex(hex_text)
+        except ValueError as error:
+            raise ApiError(500, f"frames.csv, row {row}: the message is not hex ({error}).") from error
+        messages.append(
+            {
+                "row": row,
+                "received": received,
+                "observer": observer,
+                "byte_count": len(message),
+                "text": as_text(message),
+            }
+        )
+    return {"message_count": len(lines), "messages": messages}
 
 
 # --- texts and files ---------------------------------------------------------
@@ -163,6 +227,16 @@ def decoder_file(settings: Settings, runs: Runs, norad: int) -> Path:
     return existing(result_file(settings, runs, norad, "decoder.ksy"), "decoder.ksy")
 
 
+def run_log_file(settings: Settings, norad: int) -> Path:
+    """The log of the app's own run. It is shown next to the run's status
+    while the result below it is one that was made by hand."""
+    return settings.results_dir / str(norad) / "log.md"
+
+
+def run_log_answer(settings: Settings, norad: int) -> dict[str, Any]:
+    return {"text": existing(run_log_file(settings, norad), "log.md of a run").read_text(encoding="utf-8")}
+
+
 # --- the overview ------------------------------------------------------------
 
 
@@ -173,11 +247,13 @@ def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
     results = satellite.result_dir(settings)
     shown = f"{results.parent.name}/{norad}/fields.json"
     fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown, norad)
+    # The status above a result made by hand belongs to a run of the app.
+    under_own_status = satellite.source == "reference" and satellite.status["state"] != "decoded"
     return {
         "satellite": list_entry(norad, satellite, shortlist_entries(settings).get(norad)),
         "status": satellite.status,
         "fields": fields,
-        "fields_problem": fields_problem,
+        "fields_problem": fields_problem or satellite.reference_problem,
         "has": {
             "frames": data_file(settings, norad, "frames.csv").is_file(),
             "orbit": data_file(settings, norad, "orbit_context.csv").is_file(),
@@ -185,5 +261,6 @@ def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
             "log": (results / "log.md").is_file(),
             "report": (results / "report.md").is_file(),
             "decoder": (results / "decoder.ksy").is_file(),
+            "run_log": under_own_status and run_log_file(settings, norad).is_file(),
         },
     }

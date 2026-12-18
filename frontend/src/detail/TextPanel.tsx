@@ -4,11 +4,12 @@ import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { Panel } from "../shared/Panel";
 import { getText } from "./api";
+import type { TextKind } from "./api";
 import { useLoaded } from "./hooks";
 
 interface TextPanelProps {
   norad: number;
-  what: "log" | "report";
+  what: TextKind;
   title: string;
   note: string;
   /** Whether the file exists. */

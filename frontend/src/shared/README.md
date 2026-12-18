@@ -52,7 +52,7 @@ import { Table, Td, Th, Tr } from "../shared/Table";
 | `<Choice label="Period" options={[{ value, label }]} values={picked} onChange={setPicked} />` | A row of small buttons to switch things on and off. `single` when only one can be picked |
 | `<Chart option={option} label="What it shows" height={320} />` | A chart. See "Charts" below. `aspect={2}` instead of `height` for a box that is twice as wide as high, as a world map needs |
 | `<StateBadge state={satellite.state} />` | The state as a small label. `stateLabel(state)` gives only the words |
-| `<ManualTestBadge />` | Next to the state when `result.source` is `"reference"`: the result was made by hand, not by a run of the app |
+| `<ManualTestBadge />` | Next to the state when the state is `decoded` and `result.source` is `"reference"`: the result was made by hand, not by a run of the app |
 | `<Progress status={status} />` | What a running satellite is doing: step, message, bar. Shows nothing when the state is not `running` |
 | `<Stat value={formatCount(1764)} label="..." note="..." />` | One large number, for the counters on the start page |
 | `<Table>`, `<Th>`, `<Td>`, `<Tr onClick={...} selected={...}>` | A table. `numeric` on `Th` and `Td` for numbers |
