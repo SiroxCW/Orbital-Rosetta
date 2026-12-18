@@ -140,6 +140,7 @@ fetch:       uv run python -m backend.fetch 61784
 orbit:       uv run python -m backend.orbit 61784
 pipeline:    uv run python -m backend.pipeline 61784          (add "check" to stop after the feasibility check)
 check:       uv run python -m backend.check 61784             (contract check for data/61784 and results/61784)
+             uv run python -m backend.check shortlist         (contract check for satellites.json and data/shortlist.json)
 tests:       uv run pytest -q
 backend:     uv run uvicorn backend.api.main:app --reload --port 8010
 frontend:    cd frontend && npm install && npm run dev

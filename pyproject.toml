@@ -1,0 +1,25 @@
+[project]
+name = "orbital-rosetta"
+version = "0.1.0"
+description = "An AI agent that figures out what an undocumented satellite is saying."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.168.3",
+    "jsonschema==4.26.0",
+    "uvicorn==0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2==2.18.1",
+    "pytest==9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["backend"]
+# Makes "import backend" work, wherever pytest is started from.
+pythonpath = ["."]
+# Every part has its own tests/ folder. This mode lets two parts use the
+# same test file name.
+addopts = "--import-mode=importlib"
