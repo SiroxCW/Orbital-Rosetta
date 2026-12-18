@@ -76,6 +76,16 @@ test("decoded card links to detail and shows formatted result provenance", () =>
   assert.match(view, />View data</);
 });
 
+test("a result made by hand is marked as a manual test and not counted as decoded by the app", () => {
+  const manual = { ...decoded, result: { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" } };
+  const html = page({ list: { ...example, satellites: [manual, unchecked] } });
+  assert.ok(html.includes("Manual test from 16 December 2026"));
+  assert.ok(html.includes("not by a run of this app"));
+  assert.match(html, />0<\/p>/);
+  assert.match(html, />View data</);
+  assert.doesNotMatch(page(), /Manual test/);
+});
+
 test("loading, unavailable and empty shortlists never select an example satellite", () => {
   assert.match(page({ list: null }), /Loading shortlist/);
   assert.equal(fixture.selected, null);
