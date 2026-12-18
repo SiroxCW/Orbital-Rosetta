@@ -10,7 +10,7 @@ import failure from "../../../../contracts/examples/api/error.json" with { type:
 import running from "../../../../contracts/examples/results/99999/status.json" with { type: "json" };
 
 // Render the real page and shared components offline, replacing only hook responses
-// and recording the primary action passed to the shared button.
+// and recording the decode action passed to the shared button.
 const vite = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
   plugins: [{
@@ -33,7 +33,7 @@ const vite = await createServer({
           return fixture.status;
         };
         export function Button(props) {
-          if (props.variant === "primary" && !props.disabled) fixture.start = props.onClick;
+          if (!props.disabled && (props.variant === "primary" || props.children === "Run again")) fixture.start = props.onClick;
           return createElement(SharedButton, props);
         }
       `;
@@ -74,6 +74,15 @@ test("decoded card links to detail and shows formatted result provenance", () =>
   assert.ok(view.includes(decoded.result.source));
   assert.ok(view.includes(decoded.result.generated.slice(0, 16).replace("T", " ") + " UTC"));
   assert.match(view, />View data</);
+});
+
+test("run again reuses decode and keeps the link to the decoded result", () => {
+  const view = page({ status: { ...running, state: "decoded" } });
+  assert.match(view, />Run again</);
+  assert.match(view, />View data</);
+  fixture.start();
+  assert.deepEqual(fixture.calls, ["decode", "reload"]);
+  assert.doesNotMatch(page({ status: running }), /Run again/);
 });
 
 test("a result made by hand is marked as a manual test and not counted as decoded by the app", () => {
