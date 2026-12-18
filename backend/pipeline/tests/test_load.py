@@ -96,6 +96,7 @@ def test_model_that_cannot_be_reached_ends_in_failed(folder: Path) -> None:
 class InterruptedModel:
     provider = "test-provider"
     name = "interrupted-test-model"
+    effort = "test-effort"
 
     def ask(self, instructions: str, question: str) -> Answer:
         raise KeyboardInterrupt
