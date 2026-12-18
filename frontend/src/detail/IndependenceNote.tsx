@@ -13,7 +13,7 @@ export function IndependenceNote({ fields }: { fields: Field[] }) {
   return (
     <p className="mb-2 text-sm text-warning">
       <span aria-hidden="true">▲ </span>
-      Read with care: the pipeline marks the evidence for {marked.map((field) => field.name).join(" and ")} as not
+      Read with care: the result marks the evidence for {marked.map((field) => field.name).join(" and ")} as not
       fully independent. If this comparison was used to find the field, it is not proof for it.
     </p>
   );

@@ -76,7 +76,7 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
 
     @router.get("/satellites/{norad}/decoded")
     def satellite_decoded(norad: str) -> dict[str, Any]:
-        return detail.decoded_answer(settings, on_shortlist(settings, norad))
+        return detail.decoded_answer(settings, runs, on_shortlist(settings, norad))
 
     @router.get("/satellites/{norad}/orbit")
     def satellite_orbit(norad: str) -> dict[str, Any]:
@@ -88,17 +88,17 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
 
     @router.get("/satellites/{norad}/log")
     def satellite_log(norad: str) -> dict[str, Any]:
-        return detail.text_answer(settings, on_shortlist(settings, norad), "log.md")
+        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "log.md")
 
     @router.get("/satellites/{norad}/report")
     def satellite_report(norad: str) -> dict[str, Any]:
-        return detail.text_answer(settings, on_shortlist(settings, norad), "report.md")
+        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "report.md")
 
     @router.get("/satellites/{norad}/decoder")
     def satellite_decoder(norad: str) -> FileResponse:
         number = on_shortlist(settings, norad)
         return FileResponse(
-            detail.decoder_file(settings, number),
+            detail.decoder_file(settings, runs, number),
             media_type="text/plain; charset=utf-8",
             filename=f"decoder-{number}.ksy",
         )

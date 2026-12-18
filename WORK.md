@@ -148,6 +148,11 @@ frontend:    cd frontend && npm install && npm run dev
 
 `data/` and `results/` are created while the app runs. They are not committed.
 
+`reference/<norad>/` holds a result that was made by hand before the build.
+For 61784 it is a manual test from 16 December 2026. The API shows it while a
+satellite has no finished run of its own, and every page marks it as a manual
+test. It is not committed either. Details: contracts/README.md, section 4.
+
 When a command fails after "Decode" was pressed, the status shows the last
 line of its error output. Everything else the command printed is in
 `results/.runs/<norad>.log`.

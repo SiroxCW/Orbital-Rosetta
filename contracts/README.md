@@ -293,6 +293,25 @@ These columns are always present:
 - `decoder.ksy`: a Kaitai Struct file that compiles with version 0.11 of the
   compiler.
 
+### `reference/<norad>/` (made by hand; only the API reads)
+
+A result that a person made by hand before the build. It gives a satellite
+something to show before the pipeline has finished a run for it. It has the
+files and formats of `results/<norad>/`, without `status.json`. `fields.json`
+must be there. The other files may be missing.
+
+- The API serves it in place of `results/<norad>/` while the satellite has
+  no finished run, which means: there is no `results/<norad>/status.json`.
+  From the moment a run starts, the app's own files are shown, whatever the
+  run ends with.
+- The satellite then has `state` `decoded`, and `result.source` is
+  `reference` instead of `pipeline`. `result.generated` is the `generated` of
+  the reference `fields.json`.
+- Every page that shows such a result says that it is a manual test and when
+  it was made. It is never presented as a run of the app.
+- No command reads or writes this folder. It is not committed. It lies in the
+  repository root and can be moved with `ROSETTA_REFERENCE_DIR`.
+
 ## 5. API (Adrian writes; Simon's start page reads)
 
 | Call | Answer |
@@ -321,6 +340,8 @@ These columns are always present:
   | `not_decodable` | none | `message` |
   | `failed` | "Try again" (calls `decode`) | `message` |
 
+- `result.source` is `pipeline` for a result of the app and `reference` for a
+  result made by hand (section 4, `reference/<norad>/`).
 - Everything the detail view needs beyond this is internal to Adrian's part
   and not a contract.
 
