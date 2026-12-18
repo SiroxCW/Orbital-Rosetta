@@ -4,6 +4,8 @@ Formats: contracts/README.md, section 4. Every file is written in one step,
 so a reader never sees half of it.
 """
 
+import csv
+import io
 import json
 import os
 import tempfile
@@ -131,3 +133,41 @@ class Log:
     def note(self, text: str) -> None:
         self.lines.append(f"- {utc_now():%H:%M:%S} {text}")
         self._save()
+
+
+class FieldsFile:
+    """results/<norad>/fields.json. Saved after every change, so it is valid at every moment of a run."""
+
+    def __init__(self, norad: int, satellite: str, layout_notes: list[str]) -> None:
+        self.path = results_folder(norad) / "fields.json"
+        self.norad = norad
+        self.satellite = satellite
+        self.layout_notes = layout_notes
+        self.fields: list[dict[str, Any]] = []
+        self.save()
+
+    def add(self, field: dict[str, Any]) -> None:
+        self.fields.append(field)
+        self.save()
+
+    def save(self) -> None:
+        write_json(
+            self.path,
+            {
+                "satellite": self.satellite,
+                "norad": self.norad,
+                "method": "blind (no documentation consulted)",
+                "generated": json_time(utc_now()),
+                "layout_notes": self.layout_notes,
+                "fields": self.fields,
+            },
+        )
+
+
+def write_table(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
+    """Writes a CSV file with a header row. A missing cell stays empty."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, restval="", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    write_text(path, buffer.getvalue())

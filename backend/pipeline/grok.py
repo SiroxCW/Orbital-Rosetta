@@ -22,6 +22,9 @@ REQUEST_TIMEOUT_SECONDS = 180
 # Waiting times after "too many requests" (HTTP 429) before the next try.
 BACKOFF_SECONDS = (5, 20, 60)
 MAX_REQUESTS_PER_RUN = 40
+# Measured on 18 December 2026: the same judgment took about 25 s with "low"
+# and 60 to 140 s without it. A run has to finish within minutes.
+REASONING_EFFORT = "low"
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,7 @@ class GrokModel:
                     {"role": "user", "content": question},
                 ],
                 "response_format": {"type": "json_object"},
+                "reasoning_effort": REASONING_EFFORT,
             }
         )
         return Answer(data=answer_object(reply), total_tokens=(reply.get("usage") or {}).get("total_tokens"))
