@@ -14,12 +14,13 @@ interface SelectProps {
 /** A list to pick one thing from. */
 export function Select({ label, value, options, onChange }: SelectProps) {
   return (
-    <label className="inline-flex items-center gap-2 text-sm text-muted">
+    <label className="inline-flex min-w-0 max-w-full items-center gap-2 text-sm text-muted">
       {label}
       <select
+        title={options.find((option) => option.value === value)?.label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="max-w-xs rounded-md border border-axis bg-raised px-2 py-1 text-sm text-ink"
+        className="min-w-0 max-w-full border border-axis bg-surface px-2 py-1.5 text-xs text-ink"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -39,10 +40,11 @@ interface ChoiceProps {
   onChange: (values: string[]) => void;
   /** Only one can be picked at a time. Default: any number. */
   single?: boolean;
+  navigation?: boolean;
 }
 
 /** A row of small buttons to switch things on and off. */
-export function Choice({ label, options, values, onChange, single = false }: ChoiceProps) {
+export function Choice({ label, options, values, onChange, single = false, navigation = false }: ChoiceProps) {
   const toggle = (value: string) => {
     if (single) {
       onChange([value]);
@@ -53,8 +55,8 @@ export function Choice({ label, options, values, onChange, single = false }: Cho
     }
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-muted" role="group" aria-label={label}>
-      {label}
+    <div className={navigation ? "flex" : "flex flex-wrap items-center gap-2 text-sm text-muted"} role="group" aria-label={label}>
+      {!navigation && label}
       {options.map((option) => {
         const picked = values.includes(option.value);
         return (
@@ -63,7 +65,7 @@ export function Choice({ label, options, values, onChange, single = false }: Cho
             type="button"
             aria-pressed={picked}
             onClick={() => toggle(option.value)}
-            className={`rounded-md border px-2 py-1 text-sm ${
+            className={navigation ? "view-button" : `border px-2 py-1 text-sm ${
               picked ? "border-accent bg-raised text-ink" : "border-axis text-muted hover:bg-raised"
             }`}
           >

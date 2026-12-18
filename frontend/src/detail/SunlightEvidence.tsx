@@ -70,7 +70,7 @@ function shares(values: number[], bars: Bars): number[] {
 /** The top of the share axis: the first of these that holds the tallest bar. */
 const AXIS_TOPS = [4, 10, 20, 40, 60, 80, 100];
 
-function option(groups: LightSplit, bars: Bars, valueName: string): EChartsOption {
+function option(groups: LightSplit, bars: Bars): EChartsOption {
   const rows = [
     { name: "In sunlight", values: groups.sunlit, colour: CHART.sunlit },
     { name: "In shadow", values: groups.eclipse, colour: CHART.eclipse },
@@ -86,23 +86,21 @@ function option(groups: LightSplit, bars: Bars, valueName: string): EChartsOptio
       valueFormatter: (value) => `${formatValue(Number(value), 1)} % of these records`,
     },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
-    // The line between a title and its chart is kept free for the median label.
     grid: [
-      { left: 60, right: 30, top: 46, height: 120 },
-      { left: 60, right: 30, top: 236, height: 120 },
+      { left: 60, right: 30, top: "13%", height: "28%" },
+      { left: 60, right: 30, top: "58%", height: "28%" },
     ],
     title: rows.map((row, index) => ({
-      text: `${row.name}, ${formatCount(row.values.length)} records`,
+      text: `${row.name}, ${formatCount(row.values.length)} records · median ${formatValue(median(row.values) ?? 0)}`,
       left: 60,
-      top: index === 0 ? 2 : 192,
-      textStyle: { ...CHART_TEXT, color: CHART.ink, fontWeight: 600 as const },
+      top: index === 0 ? 0 : "45%",
+      textStyle: { ...CHART_TEXT, color: row.colour },
     })),
     xAxis: rows.map((_, index) => ({
       type: "category" as const,
       gridIndex: index,
       data: bars.labels,
-      ...axisLook(index === 1 ? valueName : undefined),
-      nameGap: 30,
+      ...axisLook(),
       axisLabel: { ...CHART_TEXT, hideOverlap: true, show: index === 1 },
     })),
     yAxis: rows.map((_, index) => ({
@@ -124,14 +122,14 @@ function option(groups: LightSplit, bars: Bars, valueName: string): EChartsOptio
         yAxisIndex: index,
         data: row.shares,
         barMaxWidth: 24,
-        itemStyle: { color: row.colour, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: row.colour },
         markLine:
           middle === null || middleBar === null
             ? undefined
             : {
                 ...referenceLineLook(),
                 data: [{ xAxis: middleBar }],
-                label: { ...CHART_TEXT, formatter: `median ${formatValue(middle)}` },
+                label: { show: false },
               },
       };
     }),
@@ -197,14 +195,8 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
 
   return (
     <Panel
-      title="Evidence: sunlight against shadow"
-      note={
-        <>
-          <strong className="text-ink">What this proves:</strong> this value changes with the sunlight, and the sunlight
-          was calculated from the orbit alone, so the field holds something that follows the sun, and the times of the
-          messages fit the orbit.
-        </>
-      }
+      title="Sunlight and shadow"
+      id="sunlight"
       aside={
         <Select
           label="Value"
@@ -214,7 +206,7 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
         />
       }
     >
-      <IndependenceNote fields={[info.field]} />
+      <IndependenceNote fields={fields} columns={[info.column]} />
       <Readings groups={groups} />
       {groups.sunlit.length === 0 || groups.eclipse.length === 0 ? (
         <EmptyState title="Nothing to compare">
@@ -223,18 +215,21 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
         </EmptyState>
       ) : (
         <>
-          <p className="mb-2 text-sm">
-            Median in sunlight: <strong>{formatValue(median(groups.sunlit) ?? 0)}</strong>. Median in shadow:{" "}
-            <strong>{formatValue(median(groups.eclipse) ?? 0)}</strong>. Live records with a checked receive time only,
-            duplicates left out
-            {groups.penumbra > 0 && `, ${formatCount(groups.penumbra)} records in half shadow not shown`}
-            {outside > 0 && `, ${formatAmount(outside, "far-off value")} counted but not drawn`}.
-          </p>
           <Chart
             label={`How often each value of ${info.label} occurs in sunlight and in shadow`}
-            option={option(groups, bars, info.label)}
-            height={410}
+            option={option(groups, bars)}
+            height="clamp(235px, 34vh, 410px)"
           />
+          <p className="text-sm">
+            {changing.some((candidate) => candidate.info.column === column)
+              ? "The readings differ between sunlight and shadow, calculated from orbit records."
+              : "Compare the distribution of readings in sunlight and shadow, calculated from orbit records."}
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            Live records with checked receive times. Duplicates excluded.
+            {groups.penumbra > 0 && ` ${formatCount(groups.penumbra)} records in half shadow omitted.`}
+            {outside > 0 && ` ${formatAmount(outside, "far-off value")} counted but omitted from the plot.`}
+          </p>
         </>
       )}
     </Panel>

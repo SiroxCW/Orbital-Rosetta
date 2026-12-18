@@ -27,9 +27,9 @@ export function StateBadge({ state }: { state: State }) {
   const look = LOOKS[state];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${look.colour}`}
+      className={`inline-flex items-center gap-1.5 font-mono text-xs whitespace-nowrap ${look.colour}`}
     >
-      {state === "running" ? <Spinner /> : <span aria-hidden="true">{look.icon}</span>}
+      {state === "running" ? <ProgressMark /> : <span aria-hidden="true">{look.icon}</span>}
       {look.label}
     </span>
   );
@@ -41,19 +41,19 @@ export function StateBadge({ state }: { state: State }) {
  */
 export function ManualTestBadge() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-warning px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-warning">
+    <span className="inline-flex items-center gap-1.5 font-mono text-xs whitespace-nowrap text-warning">
       <span aria-hidden="true">▲</span>
       Manual test
     </span>
   );
 }
 
-/** A turning ring for "something is in progress". */
-export function Spinner() {
+/** A segmented mark for "something is in progress". */
+export function ProgressMark() {
   return (
     <span
       aria-hidden="true"
-      className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+      className="inline-block h-3 w-2 border-x-2 border-current"
     />
   );
 }

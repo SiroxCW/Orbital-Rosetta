@@ -4,8 +4,8 @@ import { Link } from "react-router-dom";
 type Variant = "primary" | "secondary";
 
 const BASE =
-  "inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold " +
-  "transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "instrument-action inline-flex items-center justify-center gap-2 min-h-10 px-4 py-2 " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
 
 const VARIANTS: Record<Variant, string> = {
   // Dark text on the accent: white on it would be too faint to read.

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
-const { bulkRange, isWithin, meaningIsKnown, roundStep } = await vite.ssrLoadModule("/src/detail/records.ts");
+const { bulkRange, fieldLabel, valueColumns, isWithin, meaningIsKnown, roundStep } = await vite.ssrLoadModule("/src/detail/records.ts");
+const { IndependenceNote } = await vite.ssrLoadModule("/src/detail/IndependenceNote.tsx");
 
 test("a field has a known meaning unless its confidence is none or its name says unknown", () => {
   const known = (name, confidence) => meaningIsKnown({ name, confidence });
@@ -50,4 +53,24 @@ test("when nearly all values are the same, the others are drawn too", () => {
   const flat = [...new Array(500).fill(3200), 3195, 3208];
   const range = bulkRange(flat);
   assert.equal(isWithin(3195, range) && isWithin(3208, range), true);
+});
+
+test("duplicate names identify their record, including both sources of a shared column", () => {
+  const first = { name: "voltage", record: "HK", columns: ["a"], unit: "mV" };
+  const second = { ...first, record: "beacon", columns: ["b"] };
+  const table = { columns: { a: [5], b: [4] } };
+  assert.equal(fieldLabel(first, [first]), "voltage");
+  assert.equal(fieldLabel(first, [first, second]), "voltage · HK");
+  assert.deepEqual(valueColumns([first, second], table).map(({ label }) => label),
+    ["voltage · HK (mV)", "voltage · beacon (mV)"]);
+  const shared = { ...second, columns: ["a"] };
+  assert.equal(valueColumns([first, shared], table)[0].label, "voltage · HK / beacon (mV)");
+});
+
+test("a second record using the same plotted column retains its evidence warning", () => {
+  const first = { name: "voltage", record: "HK", columns: ["a"], independent: "yes" };
+  const second = { ...first, record: "beacon", independent: "partly" };
+  const note = (columns) => renderToStaticMarkup(createElement(IndependenceNote, { fields: [first, second], columns }));
+  assert.match(note(["a"]), /Read with care.*voltage · beacon/);
+  assert.equal(note(["b"]), "");
 });

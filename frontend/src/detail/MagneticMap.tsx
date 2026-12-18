@@ -14,6 +14,10 @@ import { worldLook } from "./worldMap";
 /** [longitude, latitude, value] */
 type Point = [number, number, number];
 
+// worldLook spans 360° by 180° with a grid every 30°. Label the interior grid lines.
+const LONGITUDES = ["120°W", "60°W", "0°", "60°E", "120°E"];
+const LATITUDES = ["60°N", "30°N", "0°", "30°S", "60°S"];
+
 /** The strength the model gives for the place of every message. */
 function modelPoints(orbit: OrbitTable): Point[] {
   const points: Point[] = [];
@@ -134,11 +138,11 @@ function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 
   }
   return (
     <div>
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col items-start gap-2 lg:min-h-18">
         <h3 className="text-sm font-semibold">{title}</h3>
         {control}
       </div>
-      <div className="my-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+      <div className="my-2 flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
         {chart.low === chart.high ? (
           <span>
             Every message has the value {formatValue(chart.low, digits)} {unit}
@@ -147,7 +151,7 @@ function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 
           <>
             <span>{formatValue(chart.low, digits)}</span>
             <span
-              className="h-2 w-32 rounded-full"
+              className="h-2 w-32"
               style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
             />
             <span>
@@ -157,8 +161,16 @@ function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 
         )}
         <span>· {formatAmount(points.length, "message")}</span>
       </div>
-      <div className="overflow-hidden rounded-md border border-line bg-raised">
-        <Chart label={`World map: ${title}`} option={chart.option} aspect={2} />
+      <div className="coordinate-map">
+        <div className="latitudes" aria-hidden="true">
+          {LATITUDES.map((label) => <span key={label}>{label}</span>)}
+        </div>
+        <div className="map-frame overflow-hidden">
+          <Chart label={`World map: ${title}`} option={chart.option} aspect={2} />
+        </div>
+        <div className="longitudes" aria-hidden="true">
+          {LONGITUDES.map((label) => <span key={label}>{label}</span>)}
+        </div>
       </div>
       {cut && chart.low !== chart.high && (
         <p className="mt-2 text-xs text-muted">
@@ -224,13 +236,14 @@ export function MagneticMap({ orbit, fields, decoded }: MagneticMapProps) {
   }
   return (
     <Panel
+      id="magnetic"
       title="Magnetic field along the orbit"
-      note="First map: the strength of Earth's magnetic field that the IGRF model gives for the place of every message. It is a model value, not a measurement. Second map, when there is one: a decoded value at the same places, with its own colour scale. A reading of the field's strength shows the same pattern. A value that was stored on board and sent later cannot be put on the map, because it was measured at another place."
+      note="The IGRF model predicts field strength at reception. It is not a measurement. Compare it with a live reading on its own scale. Stored readings are excluded because they may have been taken elsewhere."
     >
       {orbit === null ? (
         <p className="text-sm text-muted">Loading the positions.</p>
       ) : (
-        <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
+        <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
           <ValueMap
             title="IGRF model: expected field strength"
             points={model}

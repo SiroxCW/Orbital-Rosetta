@@ -1,3 +1,4 @@
+const TONES = ["", "bg-accent/50", "bg-accent/75", "bg-accent"];
 const LEVELS = ["none", "low", "medium", "high"];
 
 /**
@@ -22,7 +23,7 @@ export function Confidence({ text }: { text: string }) {
       <div className="flex items-center gap-2">
         <span className="flex gap-0.5" aria-hidden="true">
           {[1, 2, 3].map((part) => (
-            <span key={part} className={`h-3 w-1.5 rounded-sm ${part <= filled ? "bg-accent" : "bg-line"}`} />
+            <span key={part} className={`h-3 w-1.5 ${part <= filled ? TONES[filled] : "bg-line"}`} />
           ))}
         </span>
         <span className={level === "none" ? "text-muted" : "font-semibold"}>{level}</span>

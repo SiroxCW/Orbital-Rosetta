@@ -12,6 +12,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/martian-mono": "5.3.1",
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/barlow": "5.3.1",
     "@react-three/fiber": "9.8.2",
     "echarts": "6.1.0",
     "react": "19.3.1",

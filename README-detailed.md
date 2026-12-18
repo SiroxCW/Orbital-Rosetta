@@ -98,10 +98,13 @@ Every decoded value over time for one satellite, for example battery voltages an
 
 ### Orbit replay
 
-A flat world map that shows where the satellite was at the moment each message was received. A slider and a Play button go through the messages in the order they arrived.
+A world map that shows where the satellite was at the moment each message was received. A slider and a Play button go through the messages in the order they arrived. Beside the map are the decoded values of the chosen message and the speed of the replay. A switch shows the same on a globe that can be turned by dragging. The view opens with the flat map, which is also what a browser gets that cannot draw the globe.
 
 - The positions are calculated from the orbit history, with the orbit record closest in time for each message. They are not measured.
-- The messages of the 30 minutes before the chosen moment are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow.
+- The messages of the current pass are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow. A pass ends where the next message is more than 3 minutes away, or further away than the satellite can have flown in that time. On the flat map these are the messages of the 30 minutes before the chosen moment.
+- While it plays, the satellite is moved along the arc between two messages of a pass, 10 to 120 times faster than it flew, as chosen. This is drawn, not calculated from the orbit again. Between two passes nothing is flown: the satellite fades out, the new date and time are shown large, and it fades in where the next pass starts.
+- "One pass" plays a single pass in a loop, at first the one with the most messages.
+- Messages whose calculated height is below 150 km or above 2,000 km are left out, and the view says how many.
 - The night side of the Earth is shaded for the chosen moment. This is night on the ground. It is not the satellite's shadow: at its height the satellite is still in sunlight some way into the night side.
 - Messages whose receive time does not fit the orbit are left out, and the view says how many.
 - Below the map, one decoded value is plotted record after record. There the stretches are shaded in which the satellite itself was in Earth's shadow, as calculated from its orbit.
@@ -154,7 +157,7 @@ The page of a satellite tells one story from top to bottom. Always visible:
 2. **Which result:** when the pipeline has a result and a manual test exists too, a switch between "Pipeline run" and "Manual test" with its date. Both stay reachable at all times.
 3. **Summary:** how many fields were found, and how many of them have a known meaning. A field has none when its confidence is "none" or its name says that the meaning is unknown.
 4. **Two proof charts,** each with one sentence on what it proves: values that add up to another value in the same record, and a value in sunlight against the same value in Earth's shadow. A chart warns when the pipeline marks the evidence of a field as not fully independent. The first chart is shown when the parts add up in at least 90 % of the records. The second is shown when a value changes clearly with the sunlight: of 100 pairs of one record in sunlight and one in shadow, the one in sunlight is the higher in at least 85, or the lower in at least 85. A missing reading counts as lower than every value.
-5. **Orbit replay:** where the satellite was for each message, with day and night on the map. Below the map, one decoded value record after record, with the stretches shaded in which the satellite was in Earth's shadow, and a line at the moment the replay shows. It starts with the best-supported value that changes with the sunlight: highest confidence first, then independent evidence, then the clearest change. Only records that were received live are plotted, because for a stored record the lighting at the time of measurement is not known. The gaps between two passes are left out.
+5. **Orbit replay:** where the satellite was for each message, on a globe with day and night. Below the globe, one decoded value record after record, with the stretches shaded in which the satellite was in Earth's shadow, and a line at the moment the replay shows. It starts with the best-supported value that changes with the sunlight: highest confidence first, then independent evidence, then the clearest change. Only records that were received live are plotted, because for a stored record the lighting at the time of measurement is not known. The gaps between two passes are left out.
 
 Closed under "Details" until the reader opens it:
 
@@ -223,7 +226,7 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 - That restarts are caused by radiation.
 - That the reboot map measures the radiation belt. It shows where restarts happened.
 - That the magnetic map measures Earth's magnetic field. Its first map shows a model value.
-- That the shading on the map of the orbit replay is the satellite's shadow. It is night on the ground. Only the plot below the map shades the stretches in which the satellite itself was in Earth's shadow, as calculated from its orbit.
+- That the shading on the globe or the map of the orbit replay is the satellite's shadow. It is night on the ground. Only the plot below the map shades the stretches in which the satellite itself was in Earth's shadow, as calculated from its orbit.
 - That the fields it identifies are confirmed. Only the satellite's team can confirm them.
 
 ## Limits

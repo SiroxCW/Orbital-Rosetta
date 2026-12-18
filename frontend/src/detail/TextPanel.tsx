@@ -40,12 +40,12 @@ export function TextPanel({ norad, what, source, title, note, exists, version, f
     return null;
   }
   return (
-    <Panel title={title} note={note}>
+    <Panel id={what} title={title} note={note}>
       {text.error !== null && <ErrorNote>{text.error}</ErrorNote>}
       {text.value !== null && (
         <pre
           ref={box}
-          className="max-h-[32rem] overflow-auto rounded-md bg-page p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+          className="max-h-[32rem] overflow-auto border-l-2 border-accent bg-surface p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"
         >
           {text.value}
         </pre>

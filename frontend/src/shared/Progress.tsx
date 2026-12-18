@@ -1,5 +1,5 @@
 import type { Stage, Status } from "./api";
-import { Spinner } from "./StateBadge";
+import { ProgressMark } from "./StateBadge";
 
 /** The pipeline has six steps (contracts/README.md, section 4). */
 const PIPELINE_STEPS = 6;
@@ -33,7 +33,7 @@ export function Progress({ status }: { status: Status }) {
   return (
     <div role="status">
       <p className="flex items-center gap-2 text-sm font-semibold text-accent-strong">
-        <Spinner />
+        <ProgressMark />
         {headline(status)}
       </p>
       {status.message !== "" && <p className="mt-1 text-sm text-muted">{status.message}</p>}
@@ -41,8 +41,8 @@ export function Progress({ status }: { status: Status }) {
         {Array.from({ length: PIPELINE_STEPS }, (_, index) => (
           <span
             key={index}
-            className={`h-1.5 flex-1 rounded-full ${
-              index + 1 < done ? "bg-accent" : index + 1 === done ? "animate-pulse bg-accent" : "bg-line"
+            className={`h-1.5 flex-1 ${
+              index + 1 < done ? "bg-accent" : index + 1 === done ? "bg-accent-strong" : "bg-line"
             }`}
           />
         ))}
