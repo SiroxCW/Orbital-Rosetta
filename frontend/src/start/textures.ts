@@ -3,6 +3,8 @@ import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/land-110m.json";
 
+import { CHART } from "../shared/chartTheme";
+
 function texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -15,16 +17,15 @@ function texture(width: number, height: number, draw: (context: CanvasRenderingC
   return map;
 }
 
-// Use the page's own text, background and border colors for the map and markers.
-export function earth(style: CSSStyleDeclaration) {
+export function earth() {
   const topology = atlas as unknown as Topology<{ land: GeometryCollection }>;
   const land = feature(topology, topology.objects.land);
   return texture(2048, 1024, (context) => {
     const { width, height } = context.canvas;
-    context.fillStyle = style.backgroundColor;
+    context.fillStyle = CHART.raised;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = style.borderTopColor;
-    context.strokeStyle = style.color;
+    context.fillStyle = CHART.axis;
+    context.strokeStyle = CHART.ink;
     for (const { geometry } of land.features) {
       if (geometry.type !== "MultiPolygon") continue;
       for (const polygon of geometry.coordinates) {
@@ -58,7 +59,7 @@ export function earth(style: CSSStyleDeclaration) {
   });
 }
 
-export function marker(style: CSSStyleDeclaration, active: boolean) {
+export function marker(active: boolean) {
   return texture(128, 128, (context) => {
     function circle(radius: number, color: string) {
       context.beginPath();
@@ -66,8 +67,8 @@ export function marker(style: CSSStyleDeclaration, active: boolean) {
       context.fillStyle = color;
       context.fill();
     }
-    if (active) circle(60, style.color);
-    circle(active ? 48 : 32, style.backgroundColor);
-    circle(active ? 31 : 23, style.color);
+    if (active) circle(60, CHART.ink);
+    circle(active ? 48 : 32, CHART.surface);
+    circle(active ? 36 : 23, active ? CHART.accent : CHART.ink);
   });
 }
