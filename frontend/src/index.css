@@ -101,6 +101,19 @@
 .data-browser [aria-label="Measurements"] button:focus-visible { outline-offset: -2px; }
 .data-browser table thead th { font-size: .75rem; font-weight: 500; color: var(--color-muted); }
 
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .story > div {
+      animation: chapter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+    @keyframes chapter {
+      from { opacity: 0; transform: translateY(3rem); }
+    }
+  }
+}
+
 .evidence-grid > section {
   border: 0;
   background: transparent;

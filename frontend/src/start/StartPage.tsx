@@ -11,7 +11,6 @@ import { useSatellites, useStatus } from "../shared/hooks";
 import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Progress } from "../shared/Progress";
-import { Stat } from "../shared/Stat";
 import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
@@ -95,6 +94,18 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
         </div>
       </div>
     </section>
+  );
+}
+
+function Chapter({ value, text, note }: { value: string; text: string; note: string }) {
+  return (
+    <div className="grid items-baseline gap-x-10 gap-y-2 border-b border-line py-12 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:py-20">
+      <p className="text-[clamp(4rem,12vw,10rem)] leading-none font-light tracking-[-0.04em] tabular-nums">{value}</p>
+      <div>
+        <p className="max-w-xl text-[clamp(1.25rem,2.4vw,2rem)] leading-snug text-ink">{text}</p>
+        <p className="mt-3 text-sm text-muted">{note}</p>
+      </div>
+    </div>
   );
 }
 
@@ -210,11 +221,11 @@ export function StartPage() {
           ))}
         </ul>
       </section>
-      <div className="mt-8 grid gap-6 border-t border-line pt-2 sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent [&>div]:px-0 max-sm:[&>div]:py-2">
-        <Stat value={formatCount(1764)} label="Sending messages" note={source} />
-        <Stat value={formatCount(210)} label="Already readable" note={source} />
-        <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />
-      </div>
+      <section aria-label="In numbers" className="story mt-16 border-t border-line">
+        <Chapter value={formatCount(1764)} text="satellites send messages that SatNOGS stations receive." note={source} />
+        <Chapter value={formatCount(210)} text="of them can already be read with a known decoder." note={source} />
+        <Chapter value={formatCount(decoded)} text="decoded by Orbital Rosetta on the current shortlist, as hypotheses with evidence." note="Current shortlist" />
+      </section>
     </>
   );
 }

@@ -56,7 +56,7 @@ function page({ list = example, error = null, status = null, statusError = null 
 
 test("header and counters credit SatNOGS and count only decoded shortlist rows", () => {
   const html = page();
-  for (const value of ["1,764", "210", "SatNOGS", "15 December 2026", ">1</p>", "Decoded by Orbital Rosetta"]) {
+  for (const value of ["1,764", "210", "SatNOGS", "15 December 2026", ">1</p>", "decoded by Orbital Rosetta"]) {
     assert.ok(html.includes(value));
   }
   assert.match(html, /<h1[^>]*>Example-Sat<\/h1>/);
