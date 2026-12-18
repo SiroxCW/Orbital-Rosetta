@@ -85,6 +85,9 @@ function shares(values: number[], low: number, width: number): number[] {
   return counts.map((count) => (values.length === 0 ? 0 : (100 * count) / values.length));
 }
 
+/** The top of the share axis: the first of these that holds the tallest bar. */
+const AXIS_TOPS = [4, 10, 20, 40, 60, 80, 100];
+
 function option(groups: Split, valueName: string): EChartsOption {
   const all = [...groups.sunlit, ...groups.eclipse];
   const low = Math.min(...all);
@@ -95,7 +98,10 @@ function option(groups: Split, valueName: string): EChartsOption {
   const rows = [
     { name: "In sunlight", values: groups.sunlit, colour: CHART.sunlit },
     { name: "In shadow", values: groups.eclipse, colour: CHART.eclipse },
-  ];
+  ].map((row) => ({ ...row, shares: shares(row.values, low, width) }));
+  // Both charts share one scale, so their bars can be compared.
+  const tallest = Math.max(...rows.flatMap((row) => row.shares));
+  const top = AXIS_TOPS.find((candidate) => candidate >= tallest) ?? 100;
   return {
     tooltip: {
       ...tooltipLook(),
@@ -104,14 +110,15 @@ function option(groups: Split, valueName: string): EChartsOption {
       valueFormatter: (value) => `${formatValue(Number(value), 1)} % of these records`,
     },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
+    // The line between a title and its chart is kept free for the median label.
     grid: [
-      { left: 60, right: 30, top: 30, height: 130 },
-      { left: 60, right: 30, top: 210, height: 130 },
+      { left: 60, right: 30, top: 46, height: 120 },
+      { left: 60, right: 30, top: 236, height: 120 },
     ],
     title: rows.map((row, index) => ({
       text: `${row.name}, ${formatCount(row.values.length)} records`,
       left: 60,
-      top: index === 0 ? 4 : 184,
+      top: index === 0 ? 2 : 192,
       textStyle: { ...CHART_TEXT, color: CHART.ink, fontWeight: 600 as const },
     })),
     xAxis: rows.map((_, index) => ({
@@ -127,9 +134,9 @@ function option(groups: Split, valueName: string): EChartsOption {
       gridIndex: index,
       ...axisLook(),
       axisLabel: { ...CHART_TEXT, formatter: "{value} %" },
-      splitNumber: 3,
-      // A share cannot be more than all of them.
-      max: (extent: { max: number }) => Math.min(100, Math.ceil(extent.max / 10) * 10),
+      min: 0,
+      max: top,
+      interval: top / 2,
     })),
     series: rows.map((row, index) => {
       const middle = median(row.values);
@@ -138,7 +145,7 @@ function option(groups: Split, valueName: string): EChartsOption {
         name: row.name,
         xAxisIndex: index,
         yAxisIndex: index,
-        data: shares(row.values, low, width),
+        data: row.shares,
         barMaxWidth: 24,
         itemStyle: { color: row.colour, borderRadius: [4, 4, 0, 0] },
         markLine:
@@ -202,7 +209,7 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
           <Chart
             label={`How often each value of ${info.label} occurs in sunlight and in shadow`}
             option={option(groups, info.label)}
-            height={390}
+            height={410}
           />
         </>
       )}
