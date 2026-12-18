@@ -5,6 +5,7 @@ import type { EChartsOption } from "../shared/Chart";
 import { axisLook, CHART, CHART_TEXT, tooltipLook } from "../shared/chartTheme";
 import { formatAmount, formatUtc, formatUtcDay, formatValue, utcMillis } from "../shared/format";
 import { Confidence } from "./Confidence";
+import { FieldPicker } from "./FieldPicker";
 import { fieldPosition, INDEPENDENT } from "./FieldTable";
 import type { Field, Table } from "./api";
 import { LIGHTS } from "./Lights";
@@ -136,7 +137,6 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
     [columns, table, live],
   );
   const [picked, setPicked] = useState<string | null>(null);
-  const [formula, setFormula] = useState(false);
   const column = columns.some((candidate) => candidate.column === picked) ? picked : start;
   const info = columns.find((candidate) => candidate.column === column);
   const strip = useMemo(() => (column === null ? null : readStrip(table, column, live)), [table, column, live]);
@@ -157,40 +157,14 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
 
   return (
     <div className="mt-4">
-      <div role="group" aria-label="Decoded field" className="grid grid-cols-2 gap-1 sm:grid-cols-5">
-        {columns.map((candidate) => (
-          <button key={candidate.column} title={candidate.label}
-            aria-pressed={candidate.column === column}
-            className="min-w-0 border-b-2 border-line bg-surface px-2 py-2 text-left text-sm hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:border-accent aria-pressed:bg-accent/10"
-            onClick={() => setPicked(candidate.column)}>
-            <span className="block truncate font-mono text-xs text-accent-strong">{candidate.column}</span>
-            <span className="block truncate tabular-nums">{reading(table, records, candidate.column, candidate.field.unit)}</span>
-          </button>
-        ))}
-      </div>
-      <div className="field-readout my-3 grid items-center gap-4 sm:grid-cols-[2fr_3fr]" key={column}>
-        <div className="wrap-anywhere">
-          <h3 className="text-sm text-muted">{field.name}</h3>
-          <div className="my-1 text-3xl font-medium tracking-tight tabular-nums">
-            {value === null ? <span className="text-base">No single reading in this message</span> : formatValue(value, 4)}
-            {value !== null && field.unit !== "none" && <small className="ml-2 text-base text-muted">{field.unit}</small>}
-          </div>
-          <Confidence text={field.confidence} />
-          {records.some((row) => isDuplicate(table, row)) && <p className="text-xs text-muted">Duplicate reception · counted once in chart</p>}
-        </div>
-        <div className="text-sm wrap-anywhere">
-          <div className="mb-2 flex gap-5 border-b border-line">
-            {["Evidence", "Formula"].map((label, index) => (
-              <button key={label} aria-pressed={formula === (index === 1)} onClick={() => setFormula(index === 1)}
-                className="border-b-2 border-transparent pb-1 text-muted aria-pressed:border-accent aria-pressed:text-ink">{label}</button>
-            ))}
-          </div>
-          <p className="max-h-16 overflow-y-auto">{formula ? <code>{field.formula || "Unknown"}</code> : field.evidence}</p>
-          <p className="mt-1 text-xs text-muted" title={INDEPENDENT[field.independent]}>
-            {formula ? fieldPosition(field) : INDEPENDENT[field.independent].split(":")[0]}
-          </p>
+      <div className="my-3 flex flex-wrap items-center justify-between gap-2">
+        <FieldPicker label="Decoded field" columns={columns} value={info.column} onChange={setPicked} />
+        <div className="field-readout text-3xl font-medium tracking-tight tabular-nums" key={column}>
+          {value === null ? <span className="text-base">No single reading in this message</span> : formatValue(value, 4)}
+          {value !== null && field.unit !== "none" && <small className="ml-2 text-base text-muted">{field.unit}</small>}
         </div>
       </div>
+      {records.some((row) => isDuplicate(table, row)) && <p className="text-xs text-muted">Duplicate reception · counted once in chart</p>}
       <div className="relative mt-2 cursor-crosshair touch-pan-y overflow-hidden rounded-md border border-line bg-surface"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -202,7 +176,7 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
         <Chart
           label={`${info.label} of each live record, with the stretches in Earth's shadow shaded`}
           option={chart}
-          height={140}
+          height={175}
         />
         <div ref={plot} className="pointer-events-none absolute top-[14px] right-[20px] bottom-[28px] left-[60px]">
           <div className="pointer-events-none absolute inset-y-0 w-px bg-ink motion-safe:transition-[left] motion-safe:duration-100"
@@ -210,11 +184,19 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
         </div>
       </div>
       <p className="mt-2 text-xs text-muted">
-        Drag to seek · {formatAmount(strip.count, "live record")} · UTC, gaps compressed · Dark bands show eclipse.
+        Drag to seek · Dark bands show eclipse · UTC, gaps compressed
         {empty > 0 && ` Small marks at the bottom: ${formatAmount(empty, "record")} without this value.`}
         {strip.outside > 0 && ` ${formatAmount(strip.outside, "value")} far outside the drawn range.`}
         {strip.count > WINDOW && ` ${WINDOW} records are drawn at a time.`}
       </p>
+      <details className="mt-3 space-y-2 text-sm wrap-anywhere text-muted">
+        <summary>Evidence &amp; formula</summary>
+        <p className="text-ink">{field.evidence}</p>
+        <Confidence text={field.confidence} />
+        <p>{INDEPENDENT[field.independent]}</p>
+        <code className="block text-ink">{field.formula || "Unknown"}</code>
+        <p>{fieldPosition(field)} · {formatAmount(strip.count, "live record")}</p>
+      </details>
     </div>
   );
 
@@ -243,9 +225,4 @@ export function indexMessages(table: Table) {
 export function messageValue(table: Table, rows: number[], column: string) {
   const values = new Set(rows.map((row) => numberAt(table, column, row)).filter((v) => v !== null));
   return values.size === 1 ? [...values][0] : null;
-}
-
-function reading(table: Table, rows: number[], column: string, unit: string) {
-  const value = messageValue(table, rows, column);
-  return value === null ? "—" : `${formatValue(value, 4)} ${unit === "none" ? "" : unit}`;
 }

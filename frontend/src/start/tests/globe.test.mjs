@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Vector3 } from "three";
 import { constants, eciToEcf, gstime, propagate, twoline2satrec } from "satellite.js";
 import { createServer } from "vite";
 
@@ -10,7 +11,7 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
 const { positions, forecast, forecastTime } = await vite.ssrLoadModule("/src/start/positions.ts");
-const { SatelliteDots } = await vite.ssrLoadModule("/src/shared/EarthScene.tsx");
+const { SatelliteDots, dragTurn, facesCamera } = await vite.ssrLoadModule("/src/shared/EarthScene.tsx");
 const { default: Globe } = await vite.ssrLoadModule("/src/start/Globe.tsx");
 const { satellites } = example;
 const { norad, tle } = satellites.find((item) => item.tle);
@@ -58,6 +59,24 @@ test("the textured sphere matches Earth-fixed longitude, north and orbital altit
   // A sphere and Earth's reference ellipsoid differ by up to ~22 km in radius.
   assert.ok(Math.hypot(greenwich - x, north - z, west + y) < 45);
   assert.ok(Math.abs(Math.hypot(...point) - 1 - height / constants.earthRadius) < 1e-12);
+});
+
+test("the globe follows horizontal and vertical drags in screen space even after a polar turn", () => {
+  const polar = dragTurn(0, 157, 100);
+  const point = new Vector3(0, 0, 1).applyQuaternion(polar);
+  for (const [dx, dy] of [[20, 0], [0, 20], [-20, -20]]) {
+    const camera = polar.clone().multiply(dragTurn(dx, dy, 100));
+    const screen = point.clone().applyQuaternion(camera.invert());
+    assert.ok(Math.abs(screen.x * 100 - dx) < 1);
+    assert.ok(Math.abs(screen.y * 100 + dy) < 1);
+  }
+});
+
+test("ground markers disappear behind the horizon rather than showing through Earth", () => {
+  const camera = new Vector3(0, 0, 3.6);
+  assert.equal(facesCamera(new Vector3(0, 0, 1), camera), true);
+  assert.equal(facesCamera(new Vector3(1, 0, 0), camera), false);
+  assert.equal(facesCamera(new Vector3(0, 0, -1), camera), false);
 });
 
 test("a click selects the propagated satellite, a drag does not", () => {

@@ -6,7 +6,7 @@ import { axisLook, CHART, CHART_TEXT, referenceLineLook, tooltipLook } from "../
 import { EmptyState } from "../shared/EmptyState";
 import { formatAmount, formatCount, formatValue } from "../shared/format";
 import { Panel } from "../shared/Panel";
-import { Select } from "../shared/Select";
+import { FieldPicker } from "./FieldPicker";
 import type { Field, Table } from "./api";
 import { IndependenceNote } from "./IndependenceNote";
 import { bulkRange, median, roundStep, valueColumns } from "./records";
@@ -197,10 +197,10 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
     <Panel
       title="Sunlight vs shadow"
       aside={
-        <Select
-          label="Value"
+        <FieldPicker
+          label="Compare sunlight and shadow for"
           value={info.column}
-          options={columns.map((candidate) => ({ value: candidate.column, label: candidate.label }))}
+          columns={columns}
           onChange={setPicked}
         />
       }
@@ -219,7 +219,7 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
                 <dt className="text-xs text-muted">{label} median</dt>
                 <dd className="text-2xl font-medium tracking-tight tabular-nums">
                   {formatValue(median(i === 0 ? groups.sunlit : groups.eclipse)!)}{" "}
-                  <span className="text-sm text-muted">{info.field.unit}</span>
+                  {info.field.unit !== "none" && <span className="text-sm text-muted">{info.field.unit}</span>}
                 </dd>
               </div>
             ))}

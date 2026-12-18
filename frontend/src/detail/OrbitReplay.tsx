@@ -233,7 +233,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
     <section className="grid items-center gap-6 border-y border-line py-4 min-[940px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
       <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Message explorer</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Telemetry</h2>
         <span className="font-mono text-xs tracking-widest text-accent-strong">
           FRAME {formatCount(index + 1)} / {formatCount(track.count)}
         </span>
@@ -272,11 +272,12 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
             if (at !== undefined) seek(at);
           }} />
       )}
-      <p className="mt-2 text-xs text-muted tabular-nums">
+      <details className="mt-2 text-sm text-muted tabular-nums">
+        <summary>Reception details</summary>
         Row {formatCount(track.row[index])} · {light?.name ?? "Lighting unknown"}
         {height !== null && ` · ${formatValue(height, 0)} km altitude`}
         {track.observer[index] !== null && ` · ${track.observer[index]}`}
-      </p>
+      </details>
       {track.bad > 0 && <p className="mt-2 text-xs text-muted">
         {formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.
       </p>}
@@ -297,7 +298,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
         ) : (
           <div className="earth-view mx-auto aspect-square max-w-[min(52vh,30rem)]">
             <GlobeBoundary>
-              <EarthScene selected={norad} dots={[{ norad, point: groundPoint(track.position[index]) }]} center={center} motion={motion} />
+              <EarthScene ground selected={norad} dots={[{ norad, point: groundPoint(track.position[index]) }]} center={center} motion={motion} />
             </GlobeBoundary>
           </div>
         )}

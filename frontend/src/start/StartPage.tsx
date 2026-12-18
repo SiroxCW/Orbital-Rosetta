@@ -1,4 +1,5 @@
 import { lazy, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import type { Satellite } from "../shared/api";
 import { Button, ButtonLink } from "../shared/Button";
@@ -82,7 +83,7 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
           )}
           {viewable && (
             <ButtonLink variant={canStart ? "secondary" : "primary"} to={`/satellite/${norad}`}>
-              View data
+              View details →
             </ButtonLink>
           )}
           {state === "not_decodable" && !viewable && (
@@ -157,11 +158,11 @@ export function StartPage() {
             {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
             <ul className="max-h-60 divide-y divide-line overflow-y-auto">
               {matches.map((satellite) => (
-                <li key={satellite.norad}>
+                <li key={satellite.norad} className="flex items-center">
                   <button
                     type="button"
                     aria-pressed={satellite.norad === current?.norad}
-                    className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
+                    className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
                     onClick={() => select(satellite.norad)}
                   >
                     <span className="wrap-anywhere">
@@ -173,6 +174,12 @@ export function StartPage() {
                       <StateBadge state={satellite.state} />
                     </span>
                   </button>
+                  {(satellite.state === "decoded" || isManual(satellite)) && (
+                    <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
+                      className="px-3 py-3 text-sm whitespace-nowrap text-accent-strong hover:underline focus-visible:-outline-offset-2">
+                      Details →
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

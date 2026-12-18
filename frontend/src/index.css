@@ -108,6 +108,17 @@
 .evidence-grid label { max-width: 100%; }
 .evidence-grid select { min-width: 0; }
 
+@supports (appearance: base-select) {
+  .field-picker, .field-picker::picker(select) { appearance: base-select; }
+  .field-picker::picker-icon { display: none; }
+  .field-picker::picker(select) {
+    @apply mt-1 max-w-[90vw] rounded-xl border border-line bg-surface p-1 text-sm text-ink shadow-xl;
+  }
+  .field-picker option { @apply rounded-lg px-3 py-2 whitespace-normal; }
+  .field-picker option:checked { @apply text-accent-strong; }
+  .field-picker option:is(:hover, :focus-visible) { @apply bg-raised; }
+}
+
 @media (min-width: 940px) and (max-height: 760px) {
   main#content { padding-block: 1rem; }
   .mission h1 { font-size: 2.25rem; }

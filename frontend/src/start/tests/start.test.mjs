@@ -85,7 +85,9 @@ test("decoded card links to detail and shows formatted result provenance", () =>
   assert.ok(view.includes(`href="/satellite/${decoded.norad}"`));
   assert.ok(view.includes(decoded.result.source));
   assert.ok(view.includes(decoded.result.generated.slice(0, 16).replace("T", " ") + " UTC"));
-  assert.match(view, />View data</);
+  assert.match(view, />View details →</);
+  assert.ok(view.includes(`aria-label="Details for ${decoded.name}"`));
+  assert.ok(!view.includes(`aria-label="Details for ${unchecked.name}"`));
 });
 
 test("a result made by hand is marked as a manual test and not counted as decoded by the app", () => {
@@ -94,7 +96,7 @@ test("a result made by hand is marked as a manual test and not counted as decode
   assert.ok(html.includes("Manual test from 16 December 2026"));
   assert.ok(html.includes("not by a run of this app"));
   assert.match(html, />0<\/p>/);
-  assert.match(html, />View data</);
+  assert.match(html, />View details →</);
   assert.doesNotMatch(page(), /Manual test/);
 });
 
@@ -102,7 +104,7 @@ test("a manual test stays on view under a run that failed, with the run's own st
   const result = { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" };
   const list = { ...example, satellites: [{ ...decoded, state: "failed", result }, unchecked] };
   const html = page({ list, status: { ...running, state: "failed" } });
-  for (const part of [">Try again<", ">View data<", "Manual test from 16 December 2026", running.message]) {
+  for (const part of [">Try again<", ">View details →<", "Manual test from 16 December 2026", running.message]) {
     assert.ok(html.includes(part), part);
   }
   // The label "Manual test" belongs next to "Decoded" only. Here the state is the run's.
@@ -130,7 +132,7 @@ test("loading, unavailable and empty shortlists never select an example satellit
   assert.match(empty, /No satellites are on the shortlist/);
   assert.match(empty, />0<\/p>/);
   assert.equal(fixture.selected, null);
-  assert.doesNotMatch(empty, /View data|>Decode<|Example-Sat/);
+  assert.doesNotMatch(empty, /View details|>Decode<|Example-Sat/);
 });
 
 test("missing orbits and message counts stay unknown", () => {
@@ -144,7 +146,7 @@ test("decode and retry invoke the status hook and immediately reload the list", 
   for (const state of ["not_checked", "ready", "failed"]) {
     const html = page({ status: { ...running, state } });
     assert.ok(html.includes(state === "failed" ? ">Try again<" : ">Decode<"));
-    assert.doesNotMatch(html, /View data/);
+    assert.doesNotMatch(html, /View details/);
     if (state === "failed") assert.ok(html.includes(running.message));
     fixture.start();
     assert.deepEqual(fixture.calls, ["decode", "reload"]);
@@ -159,7 +161,7 @@ test("running shows the shared progress step or stage until step one arrives", (
     const view = page({ status: { ...running, stage, step: null, step_name: null } });
     assert.ok(view.includes(stage[0].toUpperCase() + stage.slice(1)));
     assert.ok(view.includes(running.message));
-    assert.doesNotMatch(view, /Step null|>Decode<|View data|Try again/);
+    assert.doesNotMatch(view, /Step null|>Decode<|View details|Try again/);
   }
 });
 
@@ -168,5 +170,5 @@ test("non-decodable satellites explain why, and hook errors preserve the last re
   assert.ok(html.includes(running.message));
   assert.ok(html.includes(failure.error));
   assert.match(html, /role="alert"/);
-  assert.doesNotMatch(html, />Decode<|View data|Try again/);
+  assert.doesNotMatch(html, />Decode<|View details|Try again/);
 });
