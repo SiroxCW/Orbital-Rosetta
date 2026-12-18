@@ -2,13 +2,20 @@
 
 The lighting comes from the orbit calculation, so it is independent of the
 bytes. Only messages with a checked receive time count, and duplicates are
-left out. A message type that holds stored records fails this test by itself,
-because old records have nothing to do with the lighting at reception.
+left out.
+
+The test is meant for live messages. A type counts as live when it holds a
+counter that follows the receive time. Without such a counter nothing shows
+whether the messages are live or stored records, so the findings of that
+type say so and never get more than low confidence. Stored records also fail
+the test by themselves, because old records have nothing to do with the
+lighting at reception.
 
 Two patterns pass. Order: the value is higher in one lighting than in the
-other. Fixed number: the value holds one number in one lighting and other
-numbers in the other, which also catches signed values that swing to both
-sides of zero in sunlight.
+other, which includes a value that is zero in shadow. Fixed number: the value
+holds one number in one lighting and other numbers in the other. That is a
+value that is missing in shadow, and it also catches signed values that swing
+to both sides of zero in sunlight.
 """
 
 from bisect import bisect_left, bisect_right
@@ -19,18 +26,26 @@ from statistics import median
 from typing import Any
 
 from backend.pipeline.candidates import Candidate, MessageType
+from backend.pipeline.clocks import follows_receive_time
 from backend.pipeline.findings import Finding, Reading
 
 DESCRIPTION = (
     "The value differs between messages received while the satellite was in sunlight and in Earth's "
-    "shadow. Known patterns: high in sunlight and near zero in shadow is a solar panel current or "
-    "power. A few percent lower in shadow than in sunlight is a battery or bus voltage. A value that "
-    "is only somewhat higher in sunlight may be a temperature or a light sensor. Higher in shadow "
-    "can be a heater or a battery discharge current. Some findings carry `fixed_number`: the value "
-    "holds exactly that number in one lighting and other numbers in the other. That shows that the "
-    "value depends on the lighting. It does not show what the value measures. "
-    "`share_of_shadow_values_near_zero`, the fixed number and the two medians tell the patterns "
-    "apart. If they do not, say so in the note and lower the confidence."
+    "shadow. `messages_in_sunlight` and `messages_in_shadow` say how many messages each side had. "
+    "`in_shadow_the_value_is` says what the value does in shadow: `zero`, `missing` (it holds one fixed "
+    "number there instead of a reading; that number is a placeholder and not a measurement) or "
+    "`a changing reading`. Known patterns: high in sunlight and zero in shadow is a solar panel current "
+    "or power. A reading that changes in sunlight and is missing in shadow comes from a part that only "
+    "works while it is lit, such as a solar panel or a sensor that looks at the Sun. A few percent lower "
+    "in shadow than in sunlight is a battery or bus voltage. A signed value that is below zero in one "
+    "lighting and not in the other (`share_of_shadow_values_below_zero`, "
+    "`share_of_sunlit_values_below_zero`) is a flow that changes its direction with the lighting, such as "
+    "the current into and out of a battery. A value that is only somewhat higher in sunlight may be a "
+    "temperature or a light sensor. Higher in shadow can be a heater or a discharge current. A value with "
+    "only a few distinct numbers in both lightings is a state or a flag and not a measurement. If the "
+    "measurements fit none of these, or more than one, give the general name and say in the note what is "
+    "open. `messages_shown_to_be_live` false means that the messages may be stored records: then use "
+    "low confidence."
 )
 MIN_DISTINCT = 8
 MIN_PER_LIGHTING = 30
@@ -65,6 +80,24 @@ class Bracket:
     middle: list[int]
     after: list[int]
     middle_in_shadow: bool
+
+
+@dataclass(frozen=True)
+class Lighting:
+    """What the test has to work with in one type of message."""
+
+    sunlit: list[int]
+    eclipse: list[int]
+    brackets: list[Bracket]
+    live: bool
+
+    @property
+    def enough_messages(self) -> bool:
+        return min(len(self.sunlit), len(self.eclipse)) >= MIN_PER_LIGHTING
+
+    @property
+    def enough_brackets(self) -> bool:
+        return len(self.brackets) >= MIN_BRACKETS
 
 
 @dataclass(frozen=True)
@@ -212,30 +245,57 @@ def smoothness_penalty(candidate: Candidate) -> float:
     return ROUGHNESS_WEIGHT * rough
 
 
-def lighting_finding(
-    message_type: MessageType,
-    candidate: Candidate,
-    sunlit: list[int],
-    eclipse: list[int],
-    found: list[Bracket],
-) -> Finding | None:
-    in_sun, in_shadow = values_at(candidate, sunlit), values_at(candidate, eclipse)
+def below_zero_share(values: list[int]) -> float:
+    return round(sum(value < 0 for value in values) / len(values), 3)
+
+
+def in_shadow_the_value_is(in_shadow: list[int], candidate: Candidate, patterns: list[Pattern]) -> str:
+    """Zero, missing or a changing reading. A value that holds one fixed number in shadow has no reading there."""
+    fixed = [pattern.measured["fixed_number"] for pattern in patterns if pattern.measured.get("fixed_in") == "shadow"]
+    if fixed and fixed[0] != 0:
+        return f"missing (it holds the fixed number {fixed[0]})"
+    if fixed or near_zero_share(in_shadow, candidate) >= FIXED_SHARE:
+        return "zero"
+    return "a changing reading"
+
+
+def live_sentence(live: bool) -> str:
+    if live:
+        return "The type holds a counter that follows the receive time, so its messages are live."
+    return "The type holds no counter that follows the receive time, so it is not shown that its messages are live."
+
+
+def lighting_finding(message_type: MessageType, candidate: Candidate, lighting: Lighting) -> Finding | None:
+    in_sun, in_shadow = values_at(candidate, lighting.sunlit), values_at(candidate, lighting.eclipse)
+    found = lighting.brackets
     tried = (order_pattern(candidate, in_sun, in_shadow, found), fixed_pattern(candidate, in_sun, in_shadow, found))
     patterns = [pattern for pattern in tried if pattern is not None]
     if not patterns:
         return None
     median_sun, median_shadow = median(in_sun), median(in_shadow)
+    shadow_value = in_shadow_the_value_is(in_shadow, candidate, patterns)
     evidence = (
         f"Median {median_sun:g} in sunlight and {median_shadow:g} in shadow, over {len(in_sun)} and "
-        f"{len(in_shadow)} messages with a checked receive time. "
-    ) + " ".join(pattern.sentence for pattern in patterns)
+        f"{len(in_shadow)} messages with a checked receive time. In shadow the value is {shadow_value}. "
+    ) + " ".join([*(pattern.sentence for pattern in patterns), live_sentence(lighting.live)])
     measured: dict[str, Any] = {
+        "messages_in_sunlight": len(in_sun),
+        "messages_in_shadow": len(in_shadow),
+        "messages_shown_to_be_live": lighting.live,
+        "in_shadow_the_value_is": shadow_value,
         "median_in_sunlight": median_sun,
         "median_in_shadow": median_shadow,
+        "distinct_values_in_sunlight": len(set(in_sun)),
+        "distinct_values_in_shadow": len(set(in_shadow)),
         "share_of_shadow_values_near_zero": round(near_zero_share(in_shadow, candidate), 3),
         "share_of_sunlit_values_near_zero": round(near_zero_share(in_sun, candidate), 3),
         "roughness": candidate.roughness,
     }
+    if candidate.kind.startswith("i"):
+        measured |= {
+            "share_of_shadow_values_below_zero": below_zero_share(in_shadow),
+            "share_of_sunlit_values_below_zero": below_zero_share(in_sun),
+        }
     for pattern in patterns:
         measured |= pattern.measured
     return Finding(
@@ -247,24 +307,45 @@ def lighting_finding(
         strength=max(pattern.strength for pattern in patterns) + 0.001 * candidate.width - smoothness_penalty(candidate),
         independent="yes",
         # The lighting shows that the value depends on the Sun. What it measures stays a reading
-        # of the pattern, so a name from this test alone is never certain.
-        confidence_limit="medium",
+        # of the pattern, so a name from this test alone is never certain. In messages that may be
+        # stored records, the lighting at reception may not be the lighting of the measurement.
+        confidence_limit="medium" if lighting.live else "low",
     )
+
+
+def lighting_of(message_type: MessageType) -> Lighting:
+    sunlit, eclipse = lighting_indexes(message_type)
+    return Lighting(sunlit, eclipse, brackets(message_type, sunlit, eclipse), follows_receive_time(message_type))
+
+
+def lighting_note(message_type: MessageType, passed: int) -> str:
+    """For the log: how many messages each lighting had in this type, and why it was tested or not."""
+    lighting = lighting_of(message_type)
+    counted = (
+        f"Type {message_type.label}: {len(lighting.sunlit)} messages in sunlight and {len(lighting.eclipse)} in "
+        f"shadow with a checked receive time. Passes that lie between two passes in the other lighting: "
+        f"{len(lighting.brackets)}."
+    )
+    if not lighting.enough_messages:
+        return f"{counted} Not tested: each lighting needs at least {MIN_PER_LIGHTING} messages."
+    if not lighting.enough_brackets:
+        return (
+            f"{counted} Not tested: at least {MIN_BRACKETS} such passes are needed to tell an effect of the "
+            f"lighting from a value that drifts."
+        )
+    return f"{counted} {live_sentence(lighting.live)} Tested: {passed} readings follow the lighting."
 
 
 def sunlight_findings(message_type: MessageType) -> list[Finding]:
     """The readings of this type that differ clearly and consistently between sunlight and shadow."""
-    sunlit, eclipse = lighting_indexes(message_type)
-    if len(sunlit) < MIN_PER_LIGHTING or len(eclipse) < MIN_PER_LIGHTING:
-        return []
-    between = brackets(message_type, sunlit, eclipse)
-    if len(between) < MIN_BRACKETS:
+    lighting = lighting_of(message_type)
+    if not (lighting.enough_messages and lighting.enough_brackets):
         return []
     found = []
     for candidate in message_type.candidates:
         if candidate.distinct < MIN_DISTINCT:
             continue
-        finding = lighting_finding(message_type, candidate, sunlit, eclipse, between)
+        finding = lighting_finding(message_type, candidate, lighting)
         if finding is not None:
             found.append(finding)
     return strongest_without_overlap(found)[:MAX_FINDINGS_PER_TYPE]
