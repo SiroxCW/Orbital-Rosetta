@@ -4,6 +4,7 @@ import random
 from datetime import datetime, timedelta
 
 from backend.pipeline.candidates import MessageType, build_type
+from backend.pipeline.findings import Judgment, to_field
 from backend.pipeline.framing import parse_all
 from backend.pipeline.inputs import Message
 from backend.pipeline.sunlight import share_higher, sunlight_findings
@@ -24,7 +25,8 @@ def passes(
     """A sunlit morning pass on every day and a shadow evening pass on the days in `shadow_days`.
 
     Payload: solar current (u16 LE, high in sunlight, about zero in shadow), battery voltage (u16 LE,
-    a few percent lower in shadow), a counter that only grows (u16 LE), one byte of noise.
+    a few percent lower in shadow), a counter that only grows (u16 LE), one byte of noise, a Sun
+    direction (i16 LE, exactly zero in shadow, to both sides of zero in sunlight).
     """
     generator = random.Random(11)
     messages = []
@@ -38,11 +40,12 @@ def passes(
                 solar = generator.randrange(0, 6) if evening else 400 + generator.randrange(-80, 80)
                 battery = (7200 if evening else 7900) + generator.randrange(-150, 150)
                 counter = len(messages)
+                direction = 0 if evening else generator.choice((-1, 1)) * generator.randrange(20, 300)
                 payload = b"".join(value.to_bytes(2, "little") for value in (solar, battery, counter))
-                payload += bytes([generator.randrange(256)])
+                payload += bytes([generator.randrange(256)]) + direction.to_bytes(2, "little", signed=True)
                 lighting = orbit("eclipse", quality_in_shadow) if in_shadow else orbit("sunlit")
                 messages.append(Message(len(messages), RADIO_HEADER + payload, "TEST-JN88ee", time, lighting))
-    return build_type("len7", parse_all(messages))
+    return build_type("len9", parse_all(messages))
 
 
 def found(message_type: MessageType) -> dict[int, dict]:
@@ -61,14 +64,26 @@ def test_share_higher_counts_pairs_and_halves_ties() -> None:
 
 def test_solar_current_and_battery_voltage_are_found_and_noise_and_counter_are_not() -> None:
     results = found(passes())
-    assert set(results) == {0, 2}
+    assert set(results) == {0, 2, 7}
     assert results[0]["kind"] == "u16 LE"
     assert results[0]["share_of_shadow_values_near_zero"] == 1.0
     assert results[0]["share_of_sunlit_values_near_zero"] == 0.0
     assert results[2]["share_of_shadow_values_near_zero"] == 0.0
-    # The shadow pass of the last day has no sunlit pass after it.
-    assert results[2]["shadow_passes_between_two_sunlit_passes"] == DAYS - 1
-    assert results[2]["of_those_differing_from_both_in_the_same_direction"] == DAYS - 1
+    # Every pass but the first and the last lies between two passes in the other lighting.
+    assert results[2]["passes_between_two_passes_in_the_other_lighting"] == 2 * DAYS - 2
+    assert results[2]["of_those_differing_from_both_in_the_same_direction"] == 2 * DAYS - 2
+
+
+def test_value_fixed_in_shadow_and_swinging_to_both_sides_in_sunlight_is_found() -> None:
+    direction = found(passes())[7]
+    assert direction["kind"] == "i16 LE"
+    assert direction["fixed_number"] == 0
+    assert direction["fixed_in"] == "shadow"
+    assert direction["share_of_messages_with_the_fixed_number_in_that_lighting"] == 1.0
+    assert direction["share_of_messages_with_the_fixed_number_in_the_other_lighting"] == 0.0
+    assert direction["of_those_where_only_the_fixed_lighting_holds_the_number"] == 2 * DAYS - 2
+    # Sunlit values lie on both sides of the shadow value, so it is not simply higher in sunlight.
+    assert "share_of_pairs_where_sunlit_is_higher" not in direction
 
 
 def test_evidence_states_the_measured_numbers() -> None:
@@ -76,8 +91,16 @@ def test_evidence_states_the_measured_numbers() -> None:
     evidence = solar.readings[0].evidence
     assert "over 240 and 240 messages with a checked receive time" in evidence
     assert "100% of all pairs" in evidence
-    assert "In 11 of the 11 cases where a shadow pass lies between two sunlit passes" in evidence
+    assert "In 22 of the 22 cases where a pass in one lighting lies between two passes in the other" in evidence
     assert solar.independent == "yes"
+
+
+def test_name_from_the_lighting_alone_is_never_given_high_confidence() -> None:
+    (solar,) = [f for f in sunlight_findings(passes()) if f.readings[0].candidate.offset == 0]
+    sure = Judgment("solar panel current", "", "raw", "high (Scale is not shown.)", "High in sunlight, zero in shadow.")
+    unsure = Judgment("solar panel current", "", "raw", "low", "High in sunlight, zero in shadow.")
+    assert to_field(solar, solar.readings[0], sure, "test-model", set())["confidence"] == "medium (Scale is not shown.)"
+    assert to_field(solar, solar.readings[0], unsure, "test-model", set())["confidence"] == "low"
 
 
 def test_drift_is_not_taken_for_a_lighting_effect() -> None:
@@ -85,17 +108,17 @@ def test_drift_is_not_taken_for_a_lighting_effect() -> None:
     # shadow message, but only because time went on.
     late_shadow = passes(shadow_days=range(DAYS // 2, DAYS))
     assert 4 not in found(late_shadow)
-    assert {0, 2} <= set(found(late_shadow))
+    assert set(found(late_shadow)) == {0, 2, 7}
 
 
-def test_without_enough_shadow_passes_between_sunlit_ones_nothing_is_claimed() -> None:
-    assert sunlight_findings(passes(shadow_days=range(3))) == []
+def test_without_enough_passes_between_passes_in_the_other_lighting_nothing_is_claimed() -> None:
+    assert sunlight_findings(passes(shadow_days=range(2))) == []
 
 
 def test_rows_with_an_unchecked_or_bad_time_are_left_out() -> None:
     assert sunlight_findings(passes(quality_in_shadow="bad")) == []
     assert sunlight_findings(passes(quality_in_shadow="unchecked")) == []
-    assert set(found(passes(quality_in_shadow="fixed_-2h"))) == {0, 2}
+    assert set(found(passes(quality_in_shadow="fixed_-2h"))) == {0, 2, 7}
 
 
 def test_lighting_that_has_nothing_to_do_with_the_values_gives_no_finding() -> None:

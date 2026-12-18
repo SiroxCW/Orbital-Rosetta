@@ -58,6 +58,14 @@ def test_check_on_the_example_ends_in_not_decodable_with_a_valid_status(folder: 
     assert checked_files(done)["status.json"] == "ok"
 
 
+def test_access_test_passes_when_the_model_declines_to_answer_it(folder: Path) -> None:
+    # Seen with grok-4.7 on 18 December 2026: it answered the access test with a refusal, because
+    # the question holds no measurements. The model was reachable, so the run must go on.
+    model = FixedModel([{"error": "refused", "reason": "no telemetry measurements to judge"}])
+    assert run(EXAMPLE_NORAD, check_only=True, make_model=lambda: model) == 0
+    assert read_status(folder)["state"] == NOT_DECODABLE
+
+
 def test_model_verdict_ready_ends_the_check_in_ready(folder: Path) -> None:
     model = FixedModel([ACCESS_OK, SAYS_READY])
     code = run(EXAMPLE_NORAD, check_only=True, make_model=lambda: model, min_messages=5)
