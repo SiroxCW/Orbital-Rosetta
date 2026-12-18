@@ -5,3 +5,5 @@ config.json
 .idea
 node_modules/
 frontend/dist*/
+__pycache__/
+.pytest_cache/

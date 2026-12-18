@@ -1,0 +1,68 @@
+"""The web server: the API under /api and the built frontend for everything else.
+
+Run from the repository root:
+    uv run uvicorn backend.api.main:app --reload --port 8010
+"""
+
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+
+ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+
+
+def error_response(status_code: int, message: str) -> JSONResponse:
+    """An error in the shape of contracts/examples/api/error.json."""
+    return JSONResponse(status_code=status_code, content={"error": message})
+
+
+def build_api_router() -> APIRouter:
+    router = APIRouter(prefix="/api")
+
+    # Must stay the last route of this router. Without it an unknown API path
+    # would fall through to the frontend and answer with a page.
+    @router.api_route("", methods=ALL_METHODS, include_in_schema=False)
+    @router.api_route("/{path:path}", methods=ALL_METHODS, include_in_schema=False)
+    def unknown_api_path(request: Request) -> JSONResponse:
+        return error_response(404, f"There is no API call {request.method} {request.url.path}.")
+
+    return router
+
+
+def frontend_response(dist: Path, path: str) -> Response:
+    index = dist / "index.html"
+    if not index.is_file():
+        return PlainTextResponse(
+            f"The frontend is not built: {index} does not exist. "
+            "Run: cd frontend && npm install && npm run build",
+            status_code=503,
+        )
+    wanted = (dist / path).resolve()
+    if wanted.is_file() and wanted.is_relative_to(dist.resolve()):
+        return FileResponse(wanted)
+    if "." in path.rsplit("/", 1)[-1]:
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    # Pages like /satellite/61784 exist only inside the frontend, which reads
+    # the address itself. The page must not be cached, or a new deployment
+    # stays invisible until the cache runs out.
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
+    app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None)
+    app.include_router(build_api_router())
+
+    # The folder is looked up on every request, because a deployment swaps it
+    # while the server runs.
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str) -> Response:
+        return frontend_response(frontend_dist, path)
+
+    return app
+
+
+app = create_app()
