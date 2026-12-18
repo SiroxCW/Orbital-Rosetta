@@ -287,7 +287,8 @@ function Replay({ track, fields, decoded }: ReplayProps) {
   const [chosen, setChosen] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [globeWorks, setGlobeWorks] = useState(webglWorks);
-  const [wantsFlat, setWantsFlat] = useState(false);
+  // The flat map shows the whole Earth at once, so it is what the replay opens with.
+  const [wantsFlat, setWantsFlat] = useState(true);
   const [dragged, setDragged] = useState(false);
   const [speed, setSpeed] = useState(SPEED);
   const [onePass, setOnePass] = useState(false);
@@ -389,7 +390,10 @@ function Replay({ track, fields, decoded }: ReplayProps) {
   return (
     <>
       <LightLegend />
-      <div className="grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[min(34rem,66vh)]">
+      {/* The globe fills a row of a set height. The flat map is twice as wide as high and sets the height itself. */}
+      <div
+        className={`grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_21rem] ${flat ? "" : "lg:grid-rows-[min(34rem,66vh)]"}`}
+      >
         <div className="min-w-0">
           {chart !== null ? (
             <div className="map-frame overflow-hidden">

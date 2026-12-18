@@ -98,7 +98,7 @@ Every decoded value over time for one satellite, for example battery voltages an
 
 ### Orbit replay
 
-A globe that shows where the satellite was at the moment each message was received. It can be turned by dragging. A slider and a Play button go through the messages in the order they arrived. Beside the globe are the decoded values of the chosen message and the speed of the replay. A switch shows the same on a flat map, for a browser that cannot draw the globe.
+A world map that shows where the satellite was at the moment each message was received. A slider and a Play button go through the messages in the order they arrived. Beside the map are the decoded values of the chosen message and the speed of the replay. A switch shows the same on a globe that can be turned by dragging. The view opens with the flat map, which is also what a browser gets that cannot draw the globe.
 
 - The positions are calculated from the orbit history, with the orbit record closest in time for each message. They are not measured.
 - The messages of the current pass are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow. A pass ends where the next message is more than 3 minutes away, or further away than the satellite can have flown in that time. On the flat map these are the messages of the 30 minutes before the chosen moment.
