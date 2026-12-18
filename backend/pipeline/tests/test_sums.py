@@ -81,8 +81,52 @@ def test_cells_that_add_up_to_the_pack_are_found_at_the_right_offsets() -> None:
         ("part 2", 5, "u16 LE"),
         ("total", 1, "u16 LE"),
     ]
-    assert finding.measured == {"share_of_messages_where_the_parts_add_up": 1.0}
+    assert finding.measured == {"share_of_messages_where_the_parts_add_up": 1.0, "number_of_parts": 2}
     assert "adds up to the value at offset 1 in 100.0% of 400 messages" in finding.readings[0].evidence
+
+
+def cells_type(cells: int, total_first: bool, byte_order: str = "little") -> MessageType:
+    """Messages with `cells` neighbouring cell voltages and their sum, with other bytes between them.
+
+    The sum is rounded on board on its own, so it differs from the added cells by up to 2 counts.
+    """
+    generator = random.Random(9)
+    messages = []
+    for row in range(400):
+        values = [3900 + generator.randrange(-300, 300) for _ in range(cells)]
+        pack = (sum(values) + generator.randrange(-2, 3)).to_bytes(2, byte_order)
+        parts = b"".join(value.to_bytes(2, byte_order) for value in values)
+        filler = bytes([7, generator.randrange(256), generator.randrange(256)])
+        payload = pack + filler + parts if total_first else parts + filler + pack
+        messages.append(Message(row, RADIO_HEADER + payload, "TEST", START + timedelta(seconds=40 * row), ORBIT))
+    return build_type("cells", parse_all(messages))
+
+
+@pytest.mark.parametrize(
+    ("cells", "total_first", "byte_order"),
+    [(4, True, "little"), (4, False, "little"), (3, True, "big"), (8, False, "little")],
+)
+def test_several_cells_add_up_to_a_pack_that_is_not_next_to_them(cells: int, total_first: bool, byte_order: str) -> None:
+    # Seen on real data on 18 December 2026: four values added up to a fifth one eleven bytes
+    # away, and the test found nothing, because it tried only two parts.
+    (finding,) = sum_findings(cells_type(cells, total_first, byte_order))
+    first_cell = 5 if total_first else 0
+    kind = "u16 BE" if byte_order == "big" else "u16 LE"
+    assert [(reading.role, reading.candidate.offset, reading.candidate.kind) for reading in finding.readings] == [
+        *[(f"part {number + 1}", first_cell + 2 * number, kind) for number in range(cells)],
+        ("total", 0 if total_first else 2 * cells + 3, kind),
+    ]
+    assert finding.measured["number_of_parts"] == cells
+    assert finding.measured["share_of_messages_where_the_parts_add_up"] == 1.0
+
+
+def test_evidence_of_a_sum_names_all_parts() -> None:
+    (finding,) = sum_findings(cells_type(4, total_first=True))
+    assert finding.readings[0].evidence.startswith(
+        "Together with the values at offset 7, 9 and 11 it adds up to the value at offset 0 in 100.0% of 400 messages"
+    )
+    assert finding.readings[4].evidence.startswith("Equals the sum of the values at offset 5, 7, 9 and 11 in 100.0%")
+    assert "(a difference of up to 3 counts is allowed)" in finding.readings[4].evidence
 
 
 def test_a_sum_that_holds_in_too_few_messages_is_no_finding() -> None:
