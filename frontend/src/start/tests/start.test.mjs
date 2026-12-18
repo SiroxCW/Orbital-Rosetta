@@ -10,7 +10,7 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 import failure from "../../../../contracts/examples/api/error.json" with { type: "json" };
 import running from "../../../../contracts/examples/results/99999/status.json" with { type: "json" };
 
-const vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null } });
+const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
 const { loadShortlist, track } = await vite.ssrLoadModule("/src/start/satellites.ts");
 const { Counters, SatelliteCard } = await vite.ssrLoadModule("/src/start/StartPage.tsx");
