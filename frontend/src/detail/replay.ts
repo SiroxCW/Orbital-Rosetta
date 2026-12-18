@@ -54,8 +54,14 @@ export function stepSeconds(time: number[]): number[] {
  * fraction is the share of the way to the next message.
  */
 export function advance(steps: number[], playhead: number, seconds: number): number {
-  let index = Math.floor(playhead);
-  let share = playhead - index;
+  // The first frame after Play can carry a time just before the press. The
+  // replay never runs backwards: a playhead before the first message would
+  // have no step to take and would end the replay at once.
+  if (seconds <= 0) {
+    return playhead;
+  }
+  let index = Math.max(0, Math.floor(playhead));
+  let share = Math.max(0, playhead - index);
   let left = seconds;
   while (index < steps.length) {
     const rest = (1 - share) * steps[index];

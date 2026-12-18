@@ -259,13 +259,14 @@ interface ReplayProps {
 
 function Replay({ track, fields, decoded }: ReplayProps) {
   const last = track.count - 1;
-  const [chosen, setChosen] = useState(last);
+  // The replay opens at the first message, so Play starts at the beginning.
+  const [chosen, setChosen] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [globeWorks, setGlobeWorks] = useState(webglWorks);
   const [wantsFlat, setWantsFlat] = useState(false);
   const [dragged, setDragged] = useState(false);
   const [speed, setSpeed] = useState(SPEED);
-  const clock = useRef<Clock>({ playhead: last, follow: true });
+  const clock = useRef<Clock>({ playhead: 0, follow: true });
   const columns = useMemo(
     () => (fields === null || decoded === null ? [] : listedColumns(fields, decoded)),
     [fields, decoded],
@@ -287,7 +288,7 @@ function Replay({ track, fields, decoded }: ReplayProps) {
     const tick = (now: number) => {
       // A tab in the background gets no frames. The replay does not leap
       // ahead when it comes back.
-      const seconds = Math.min(0.1, (now - before) / 1000);
+      const seconds = Math.max(0, Math.min(0.1, (now - before) / 1000));
       before = now;
       const playhead = advance(steps, clock.current.playhead, (seconds * speed) / SPEED);
       clock.current.playhead = playhead;

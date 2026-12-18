@@ -31,6 +31,14 @@ test("playing moves the playhead through several steps and stops at the last mes
   assert.equal(advance(steps, 3.5, 100), 4);
 });
 
+test("a frame with a time before the press of Play does not move or end the replay", () => {
+  const steps = stepSeconds(TIME);
+  assert.equal(advance(steps, 0, -0.004), 0);
+  assert.equal(advance(stepSeconds([0, 0, 30000]), 0, -0.004), 0);
+  near(advance(steps, advance(steps, 0, -0.004), 15 / SPEED), 0.5);
+  near(advance(steps, -0.01, 15 / SPEED), 0.5);
+});
+
 test("two messages with the same time do not stop the replay", () => {
   near(advance(stepSeconds([0, 0, 30000]), 0, 15 / SPEED), 1.5);
 });
