@@ -4,6 +4,8 @@
 
 An AI agent that figures out what an undocumented satellite is saying.
 
+![The start page of Orbital Rosetta: a globe, the shortlist of satellites, and SamSat-Ionosphere selected with its manual test result](.github/screenshots/main.png)
+
 </div>
 
 ## What is this?
