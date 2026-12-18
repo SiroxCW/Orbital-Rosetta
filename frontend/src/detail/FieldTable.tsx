@@ -10,7 +10,8 @@ const INDEPENDENT: Record<Field["independent"], string> = {
   no: "Not independent: all of this evidence was also used to fit the field.",
 };
 
-function position(field: Field): string {
+/** Where a field stands in a message, as a few words. */
+export function fieldPosition(field: Field): string {
   const offset = field.offset === null ? "no fixed position" : `offset ${field.offset}`;
   return `${field.type}, ${offset} in ${field.record}`;
 }
@@ -36,7 +37,7 @@ export function FieldTable({ fields }: { fields: Field[] }) {
           <Tr key={index}>
             <Td>
               <p className="font-semibold">{field.name}</p>
-              <p className="mt-1 text-xs text-muted">{position(field)}</p>
+              <p className="mt-1 text-xs text-muted">{fieldPosition(field)}</p>
               {field.columns.length > 0 && (
                 <p className="mt-1 font-mono text-xs text-muted">{field.columns.join(", ")}</p>
               )}

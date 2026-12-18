@@ -12,6 +12,7 @@ import { Progress } from "../shared/Progress";
 import { StateBadge } from "../shared/StateBadge";
 import { decoderAddress, getDecoded, getOrbit } from "./api";
 import type { Detail } from "./api";
+import { DecodeReveal } from "./DecodeReveal";
 import { FieldTable } from "./FieldTable";
 import { useDetail, useLoaded } from "./hooks";
 import { MagneticMap } from "./MagneticMap";
@@ -133,6 +134,7 @@ function DataViews({ norad, detail }: { norad: number; detail: Detail }) {
         <p className="text-sm text-muted">Loading the decoded values.</p>
       ) : (
         <>
+          <DecodeReveal norad={norad} fields={fields.fields} table={values} />
           <SumEvidence fields={fields.fields} table={values} />
           <SunlightEvidence fields={fields.fields} table={values} />
           <Timeline fields={fields.fields} table={values} />
