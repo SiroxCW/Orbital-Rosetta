@@ -88,8 +88,22 @@
 }
 
 .flight-deck {
-  background: radial-gradient(ellipse at 74% 54%, #34226466, transparent 55%);
+  background: radial-gradient(ellipse at 74% 54%, #34226466, transparent 55%),
+              radial-gradient(ellipse at 86% 46%, #14526955, transparent 48%);
 }
+.data-browser > div:not([hidden]) { min-height: min(62vh, 38rem); }
+.data-browser > section, .data-browser #values > section {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.data-browser table :is(th, td) { padding: .65rem .9rem; }
+.data-browser table tbody tr:nth-child(even) { background-color: color-mix(in srgb, var(--color-raised) 35%, transparent); }
+.data-browser table tbody tr:hover { background-color: var(--color-raised); }
+.data-browser button:disabled { opacity: .4; }
+.data-browser [aria-label="Measurements"] button { flex-shrink: 0; max-width: 100%; }
+.data-browser [aria-label="Measurements"] button:focus-visible { outline-offset: -2px; }
+.data-browser table thead th { font-size: .8rem; font-weight: 500; color: var(--color-accent-strong); }
 .flight-deck .mission h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); }
 .flight-deck .mission > p { color: var(--color-sunlit); }
 .mission-counts > :first-child > p:first-child { color: var(--color-accent); }

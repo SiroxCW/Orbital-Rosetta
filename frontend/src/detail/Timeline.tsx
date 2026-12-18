@@ -4,7 +4,6 @@ import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { axisLook, tooltipLook } from "../shared/chartTheme";
 import { formatAmount, formatUtc, formatValue, utcMillis } from "../shared/format";
-import { Panel } from "../shared/Panel";
 import { Choice } from "../shared/Select";
 import type { Field, Table } from "./api";
 import { LightLegend, LIGHTS } from "./Lights";
@@ -23,13 +22,14 @@ import {
 } from "./records";
 import type { ValueColumn } from "./records";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 const RANGES = [
   { value: "all", label: "All" },
-  { value: "90", label: "Last 90 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "7", label: "Last 7 days" },
+  { value: "720", label: "30d" },
+  { value: "168", label: "7d" },
+  { value: "24", label: "24h" },
+  { value: "1", label: "1h" },
 ];
 
 // "Lighting not known" is a stored record, which was measured at another
@@ -38,28 +38,23 @@ const RANGES = [
 interface Series {
   points: Record<LightKey, [number, number][]>;
   count: number;
-  /** Left out because the receive time failed the check against the orbit. */
-  bad: number;
   duplicates: number;
-  newest: number;
   /** The range of values that is drawn. A few far-off values are left out of it. */
   range: [number, number] | null;
   /** Values outside that range. */
   outside: number;
 }
 
-function series(table: Table, column: string): Series {
+function series(table: Table, column: string, rows: number[]): Series {
   const result: Series = {
     points: { sunlit: [], penumbra: [], eclipse: [], unknown: [] },
     count: 0,
-    bad: 0,
     duplicates: 0,
-    newest: 0,
     range: null,
     outside: 0,
   };
   const values: number[] = [];
-  for (let row = 0; row < table.row_count; row += 1) {
+  for (const row of rows) {
     const value = numberAt(table, column, row);
     if (value === null) {
       continue;
@@ -68,16 +63,11 @@ function series(table: Table, column: string): Series {
       result.duplicates += 1;
       continue;
     }
-    if (timeIsBad(table, row)) {
-      result.bad += 1;
-      continue;
-    }
     const time = utcMillis(valueTime(table, row));
     const known = isLive(table, row) && timeIsChecked(table, row) ? illumination(table, row) : null;
     result.points[known ?? "unknown"].push([time, value]);
     values.push(value);
     result.count += 1;
-    result.newest = Math.max(result.newest, time);
   }
   const range = bulkRange(values);
   result.range = range;
@@ -96,12 +86,8 @@ function dotLook(visible: number): { size: number; opacity: number } {
   return { size: 7, opacity: 0.85 };
 }
 
-function option(data: Series, from: number | null): EChartsOption {
-  const visible = LIGHTS.reduce(
-    (count, light) => count + data.points[light.key].filter(([time]) => from === null || time >= from).length,
-    0,
-  );
-  const look = dotLook(visible);
+function option(data: Series, bounds: [number, number] | null): EChartsOption {
+  const look = dotLook(data.count);
   return {
     useUTC: true,
     grid: { left: 60, right: 20, top: 16, bottom: 30 },
@@ -118,8 +104,8 @@ function option(data: Series, from: number | null): EChartsOption {
     // A little room at both ends, so no dot sits on the frame.
     xAxis: {
       type: "time",
-      min: (extent: { min: number; max: number }) => (from ?? extent.min) - (extent.max - (from ?? extent.min)) * 0.02,
-      max: (extent: { min: number; max: number }) => extent.max + (extent.max - (from ?? extent.min)) * 0.02,
+      min: bounds?.[0],
+      max: bounds?.[1],
       ...axisLook(),
     },
     yAxis: { type: "value", min: data.range?.[0], max: data.range?.[1], ...axisLook() },
@@ -134,23 +120,18 @@ function option(data: Series, from: number | null): EChartsOption {
   };
 }
 
-function FieldChart({ table, info, days }: { table: Table; info: ValueColumn; days: number | null }) {
-  const data = useMemo(() => series(table, info.column), [table, info.column]);
-  const from = days === null ? null : data.newest - days * DAY_MS;
-  const chart = useMemo(() => option(data, from), [data, from]);
-  if (data.count === 0) {
-    return null;
-  }
+function FieldChart({ table, info, selection }: { table: Table; info: ValueColumn; selection: ReturnType<typeof sampleWindow> }) {
+  const data = useMemo(() => series(table, info.column, selection.rows), [table, info.column, selection]);
+  const chart = useMemo(() => option(data, selection.bounds), [data, selection]);
   return (
     <div>
       <h3 className="text-sm font-semibold">{info.label}</h3>
       <p className="text-xs text-muted">
         {formatAmount(data.count, "value")}
-        {data.bad > 0 && `, ${formatAmount(data.bad, "value")} left out for a wrong receive time`}
         {data.duplicates > 0 && `, ${formatAmount(data.duplicates, "duplicate")} left out`}
         {data.outside > 0 && `, ${formatAmount(data.outside, "value")} far outside the drawn range`}
       </p>
-      <Chart label={`${info.label} over time`} option={chart} height={220} />
+      {data.count > 0 && <Chart label={`${info.label} over time`} option={chart} height={170} />}
     </div>
   );
 }
@@ -160,28 +141,127 @@ interface TimelineProps {
   table: Table;
 }
 
-/** Every decoded value over time: how the satellite's health developed. */
+export function sampleWindow(table: Table, hours: number | null, lighting: string) {
+  const records = [];
+  let newest = -Infinity;
+  let oldest = Infinity;
+  for (let row = 0; row < table.row_count; row++) {
+    if (timeIsBad(table, row)) continue;
+    const time = utcMillis(valueTime(table, row));
+    newest = Math.max(newest, time);
+    oldest = Math.min(oldest, time);
+    const light = isLive(table, row) && timeIsChecked(table, row) ? illumination(table, row) : null;
+    if (lighting === "all" || (light ?? "unknown") === lighting) records.push({ row, time });
+  }
+  const from = hours === null ? oldest : Math.max(oldest, newest - hours * HOUR_MS);
+  const padding = Math.max(1000, (newest - from) * 0.02);
+  const bounds: [number, number] | null = newest >= from ? [from - padding, newest + padding] : null;
+  return { rows: records.filter(({ time }) => time >= from).map(({ row }) => row), bounds };
+}
+
+export function matchingColumns(columns: ValueColumn[], query: string, hidden: string[]) {
+  const term = query.trim().toLowerCase();
+  return columns.filter(({ column, label }) =>
+    !hidden.includes(column) && `${column} ${label}`.toLowerCase().includes(term));
+}
+
+function Readings({ table, columns, rows, extra }: { table: Table; columns: ValueColumn[]; rows: number[]; extra: string[] }) {
+  const [offset, setOffset] = useState(0);
+  const size = 50;
+  const start = offset < rows.length ? offset : 0;
+  return (
+    <>
+      <div key={start} className="max-h-96 overflow-auto" tabIndex={0} aria-label="Decoded records">
+        <table className="w-full text-right text-sm whitespace-nowrap tabular-nums">
+          <thead className="sticky top-0 bg-raised text-muted">
+            <tr><th className="text-left">Time (UTC)</th><th>Frame row</th>
+              {columns.map(({ column, field, label }) => (
+                <th key={column} title={label}>{column}{field.unit && field.unit !== "none" && ` (${field.unit})`}</th>
+              ))}
+              {extra.map((column) => <th key={column}>{column}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(start, start + size).map((row) => (
+              <tr key={row} className="border-b border-line hover:bg-raised">
+                <td className="text-left text-muted">{valueTime(table, row).replace("T", " ").replace(/Z$/, "")}</td>
+                <td>{table.columns.frame_row[row]}{isDuplicate(table, row) && " · duplicate"}</td>
+                {columns.map(({ column }) => <td key={column}>{table.columns[column][row] ?? "—"}</td>)}
+                {extra.map((column) => <td key={column}>{table.columns[column][row] ?? "—"}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex items-center justify-end gap-4 text-sm">
+        <button disabled={!start} onClick={() => setOffset(start - size)}>Previous</button>
+        {start + 1}–{Math.min(start + size, rows.length)} of {rows.length}
+        <button disabled={start + size >= rows.length} onClick={() => setOffset(start + size)}>Next</button>
+      </div>
+    </>
+  );
+}
+
 export function Timeline({ fields, table }: TimelineProps) {
   const columns = useMemo(() => valueColumns(fields, table), [fields, table]);
   const [range, setRange] = useState("all");
-  const days = range === "all" ? null : Number(range);
-  if (columns.length === 0) {
-    return null;
-  }
+  const [lighting, setLighting] = useState("all");
+  const [query, setQuery] = useState("");
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [view, setView] = useState("table");
+  const [context, setContext] = useState(false);
+  const extra = useMemo(() => {
+    const measured = new Set(["frame_row", ...columns.map(({ column }) => column)]);
+    return Object.keys(table.columns).filter((column) => !measured.has(column));
+  }, [columns, table]);
+  const selection = useMemo(() => sampleWindow(table, range === "all" ? null : Number(range), lighting), [table, range, lighting]);
+  const matches = matchingColumns(columns, query, []);
+  const visible = matchingColumns(columns, query, hidden);
+  const includeContext = view === "table" && (context || columns.length === 0);
   return (
-    <Panel
-      title="Health timeline"
-      note="Every decoded value over time. The time is the one stored in the record when it has its own clock, otherwise the receive time. All times are UTC."
-      aside={
-        <Choice label="Period" options={RANGES} values={[range]} onChange={(values) => setRange(values[0])} single />
-      }
-    >
-      <LightLegend />
-      <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-        {columns.map((info) => (
-          <FieldChart key={info.column} table={table} info={info} days={days} />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Choice label="View" options={[{ value: "table", label: "Table" }, { value: "charts", label: "Charts" }]}
+          values={[view]} onChange={([next]) => setView(next)} single />
+        <Choice label="Period" options={RANGES} values={[range]} onChange={([next]) => setRange(next)} single />
+        <select aria-label="Lighting" className="rounded-md border border-axis bg-page p-2 text-sm"
+          value={lighting} onChange={(event) => setLighting(event.target.value)}>
+          <option value="all">All lighting</option>
+          {LIGHTS.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <input type="search" aria-label="Filter measurements" placeholder="Find a field or unit" value={query}
+          className="min-w-0 rounded-md border border-axis bg-page px-3 py-2" onChange={(event) => setQuery(event.target.value)} />
+        <button onClick={() => { setHidden([]); setQuery(""); }}>All fields</button>
+        <button onClick={() => setHidden(columns.map(({ column }) => column))}>Clear</button>
+        <span className="text-muted" role="status">{visible.length} of {columns.length} selected</span>
+        {view === "table" && columns.length > 0 && extra.length > 0 && (
+          <label className="flex items-center gap-2 text-muted sm:ml-auto">
+            <input type="checkbox" checked={context} onChange={(event) => setContext(event.target.checked)} className="accent-accent" />
+            Include other columns
+          </label>
+        )}
+      </div>
+      <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto" role="group" aria-label="Measurements">
+        {matches.map(({ column, label }) => (
+          <button key={column} title={label} aria-pressed={!hidden.includes(column)}
+            onClick={() => setHidden(hidden.includes(column) ? hidden.filter((key) => key !== column) : [...hidden, column])}
+            className="rounded-full border border-line px-3 py-1.5 font-mono text-xs wrap-anywhere text-muted aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-accent-strong">
+            {!hidden.includes(column) && "✓ "}{column}
+          </button>
         ))}
       </div>
-    </Panel>
+      {!visible.length && !includeContext ? <p>{columns.length ? "Select a field or clear your search." : "No numeric fields to chart."}</p> : !selection.rows.length ? <p>No records match these filters.</p> :
+        view === "table" ? <Readings key={`${range}-${lighting}`} table={table} columns={visible} rows={selection.rows} extra={includeContext ? extra : []} /> : (
+          <>
+            <LightLegend />
+            <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
+              {visible.map((info) => <FieldChart key={info.column} table={table} info={info} selection={selection} />)}
+            </div>
+          </>
+        )}
+      <p className="text-xs text-muted">UTC · Record time when available, otherwise reception time. Failed time checks excluded. Charts count duplicates once.</p>
+    </div>
   );
 }

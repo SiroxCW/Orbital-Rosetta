@@ -15,6 +15,8 @@ const { DetailNavigation } = await vite.ssrLoadModule("/src/detail/DetailPage.ts
 const { groundPoint, replayMotion } = await vite.ssrLoadModule("/src/detail/OrbitReplay.tsx");
 const { indexMessages, messageValue } = await vite.ssrLoadModule("/src/detail/ReplayPlot.tsx");
 const { liveRows } = await vite.ssrLoadModule("/src/detail/sunlight.ts");
+const { matchingColumns, sampleWindow, Timeline } = await vite.ssrLoadModule("/src/detail/Timeline.tsx");
+const { valueColumns } = await vite.ssrLoadModule("/src/detail/records.ts");
 
 test("the replay uses a surface point with north up and east towards negative Z", () => {
   assert.equal(groundPoint([0, 0])[0], 1);
@@ -32,13 +34,31 @@ test("globe motion crosses the date line but never fills gaps between passes", (
   assert.equal(replayMotion(track, 2, 3, 125), undefined);
 });
 
-test("inspect the duplicate without counting it twice or borrowing data for a text beacon", () => {
+function decodedTable() {
   const csv = new URL("../../../../contracts/examples/results/99999/decoded.csv", import.meta.url);
   const [header, ...rows] = readFileSync(csv, "utf8").trim().split(/\r?\n/).map((line) => line.split(","));
   const columns = Object.fromEntries(header.map((key, i) => [key,
     rows.map((r) => r[i] === "" ? null : Number.isNaN(+r[i]) ? r[i] : +r[i]),
   ]));
-  const table = { row_count: rows.length, columns };
+  return { row_count: rows.length, columns };
+}
+
+test("measurements start together and support combined unit, column, light and time filters", () => {
+  const table = decodedTable();
+  const columns = valueColumns(fields.fields, table);
+  const html = renderToStaticMarkup(createElement(Timeline, { table, fields: fields.fields }));
+  for (const column of columns) assert.ok(html.includes(column.column));
+  assert.ok(html.includes("7412") && html.includes("3705"));
+  assert.deepEqual(matchingColumns(columns, " MV ", ["batt_mv"]).map(c => c.column), ["cell1_mv", "cell2_mv"]);
+  assert.deepEqual(matchingColumns(columns, "temp_c", []).map(c => c.column), ["temp_c"]);
+  assert.deepEqual(sampleWindow(table, null, "all").rows, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(sampleWindow(table, null, "sunlit").rows, [0, 1, 2]);
+  assert.deepEqual(sampleWindow(table, 1, "eclipse").rows, [4, 5]);
+  assert.deepEqual(sampleWindow(table, 1, "sunlit").rows, []);
+});
+
+test("inspect the duplicate without counting it twice or borrowing data for a text beacon", () => {
+  const table = decodedTable();
   const messages = indexMessages(table);
   assert.equal(messageValue(table, messages.get(2), "batt_mv"), 7420);
   assert.ok(!liveRows(table).rows.includes(2));
@@ -68,10 +88,11 @@ test("navigation only offers sections present for the result", () => {
   assert.equal(render({}, true), "");
   const sparse = render({ orbit: true }, true);
   assert.match(sparse, /href="#orbit"/);
-  assert.doesNotMatch(sparse, /#fields|#values|#report|#decoder/);
+  assert.doesNotMatch(sparse, /Field definitions|Messages|Report|Decoder/);
   const view = render({ decoded: true, report: true }, false);
-  assert.match(view, /href="#fields"/);
-  assert.match(view, /href="#values"/);
-  assert.match(view, /href="#report"/);
-  assert.doesNotMatch(view, /#orbit|#decoder/);
+  assert.match(view, /Field definitions/);
+  assert.match(view, /Measurements/);
+  assert.match(view, /Messages/);
+  assert.match(view, /Report/);
+  assert.doesNotMatch(view, /#orbit|Decoder/);
 });

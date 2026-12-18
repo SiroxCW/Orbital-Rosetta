@@ -220,12 +220,12 @@ interface MagneticMapProps {
 export function MagneticMap({ orbit, fields, decoded }: MagneticMapProps) {
   const model = useMemo(() => (orbit === null ? [] : modelPoints(orbit)), [orbit]);
   if (orbit !== null && model.length === 0) {
-    return null;
+    return <p className="text-muted">No magnetic model points are available for these receptions.</p>;
   }
   return (
     <Panel
       title="Magnetic field along the orbit"
-      note="First map: the strength of Earth's magnetic field that the IGRF model gives for the place of every message. It is a model value, not a measurement. Second map, when there is one: a decoded value at the same places, with its own colour scale. A reading of the field's strength shows the same pattern. A value that was stored on board and sent later cannot be put on the map, because it was measured at another place."
+      note="IGRF predicts field strength at each reception. Compare with live readings on a separate scale. Stored readings are excluded."
     >
       {orbit === null ? (
         <p className="text-sm text-muted">Loading the positions.</p>

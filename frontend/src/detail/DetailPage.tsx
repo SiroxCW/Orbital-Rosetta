@@ -1,5 +1,4 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import type { Status } from "../shared/api";
@@ -174,8 +173,18 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
   const values = wantsDecoded && decoded.value?.of === shown ? decoded.value.table : null;
   const hasList = list !== null && list.length > 0;
   const hasOrbit = has.orbit && orbit.error === null;
+  const [picked, setPicked] = useState("");
+  const sections = detailSections(detail, hasOrbit, values !== null);
+  const active = sections.some(({ id }) => id === picked) ? picked : sections[0]?.id;
+  const ready = Boolean(active && (!wantsDecoded || values || decoded.error) && (!hasOrbit || orbit.value));
+  useEffect(() => {
+    if (ready && window.location.hash === "#data") {
+      document.getElementById("data")?.scrollIntoView({ behavior: "instant" });
+    }
+  }, [ready]);
   return (
     <>
+      {active && <a className="inline-block text-sm text-accent-strong hover:underline" href="#data">Explore satellite data ↓</a>}
       {decoded.error !== null && <ErrorNote>{decoded.error}</ErrorNote>}
       {wantsDecoded && decoded.error === null && values === null && (
         <p className="text-sm text-muted">Loading the decoded values.</p>
@@ -193,10 +202,16 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
         </div>
       )}
 
-      {(hasList || hasOrbit || has.report || has.log || has.decoder) && (
-        <Details>
-          <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} />
-          {fields !== null && hasList && (
+      {active && (
+        <section id="data" className="data-browser min-w-0 border-t border-line pt-6">
+          <h2 className="text-2xl font-semibold tracking-tight">Satellite data</h2>
+          <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} active={active} select={setPicked} />
+          {list !== null && values !== null && (
+            <div hidden={active !== "measurements"}>
+              <Timeline key={`${shown}-${fields?.generated}`} fields={list} table={values} />
+            </div>
+          )}
+          {active === "fields" && fields !== null && hasList && (
             <Panel id="fields" title="Fields" note={<FieldsNote fields={fields} manual={manual} />}>
               <FieldTable key={shown} fields={fields.fields} />
               {fields.layout_notes.length > 0 && (
@@ -211,12 +226,11 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
               )}
             </Panel>
           )}
-          {list !== null && values !== null && <Timeline fields={list} table={values} />}
-          {hasOrbit && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
-          {list !== null && values !== null && (
+          {active === "map" && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
+          {active === "values" && list !== null && values !== null && (
             <div id="values"><DecodeReveal norad={norad} fields={list} table={values} /></div>
           )}
-          <TextPanel
+          {active === "report" && <TextPanel
             norad={norad}
             what="report"
             source={shown}
@@ -228,8 +242,8 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
             }
             exists={has.report}
             version={version}
-          />
-          <TextPanel
+          />}
+          {active === "log" && <TextPanel
             norad={norad}
             what="log"
             source={shown}
@@ -242,8 +256,8 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
             exists={has.log}
             version={version}
             followEnd
-          />
-          {has.decoder && (
+          />}
+          {active === "decoder" && (
             <Panel
               id="decoder"
               title="Decoder"
@@ -252,57 +266,45 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
               <DownloadLink href={decoderAddress(norad, shown)}>Download decoder.ksy</DownloadLink>
             </Panel>
           )}
-        </Details>
+        </section>
       )}
     </>
   );
 }
 
-export function DetailNavigation({ detail, hasOrbit, hasValues }: {
-  detail: Detail;
-  hasOrbit: boolean;
-  hasValues: boolean;
-}) {
+function detailSections(detail: Detail, hasOrbit: boolean, hasValues: boolean) {
   const { has, fields } = detail;
-  const sections = [
-    { id: "content", label: "Overview", show: true },
-    { id: "orbit", label: "Orbit replay", show: hasOrbit },
-    { id: "fields", label: "Fields", show: fields?.fields.length },
-    { id: "values", label: "Message inspector", show: hasValues },
+  return [
+    { id: "measurements", label: "Measurements", show: hasValues },
+    { id: "fields", label: "Field definitions", show: fields?.fields.length },
+    { id: "values", label: "Messages", show: hasValues },
+    { id: "map", label: "Magnetic map", show: hasOrbit },
     { id: "report", label: "Report", show: has.report },
     { id: "log", label: "Agent log", show: has.log },
     { id: "decoder", label: "Decoder", show: has.decoder },
   ].filter((section) => section.show);
-  if (sections.length === 1) return null;
-  return (
-    <nav aria-label="Satellite sections" className="sticky top-0 z-20 flex items-center gap-4 border-y border-line bg-page text-sm">
-      {detail.shown === "reference" && <ManualTestBadge />}
-      <div className="flex gap-5 overflow-x-auto">
-        {sections.map(({ id, label }) => (
-          <a key={id} href={`#${id}`} className="py-3 font-medium whitespace-nowrap text-ink hover:text-accent-strong focus-visible:-outline-offset-2">
-            {label}
-          </a>
-        ))}
-      </div>
-    </nav>
-  );
 }
 
-/**
- * Everything beyond the story of the page, closed until the reader opens
- * it. What is inside is only built then: the timeline alone draws one chart
- * per value.
- */
-function Details({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function DetailNavigation({ detail, hasOrbit, hasValues, active, select }: {
+  detail: Detail;
+  hasOrbit: boolean;
+  hasValues: boolean;
+  active: string;
+  select: (section: string) => void;
+}) {
+  const sections = detailSections(detail, hasOrbit, hasValues);
+  if (!sections.length) return null;
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer rounded-lg border border-line bg-surface px-5 py-4 hover:bg-raised">
-        <span className="text-base font-semibold">Details</span>
-        <span className="ml-3 text-sm text-muted">Fields, messages &amp; files</span>
-      </summary>
-      {open && <div className="mt-6 space-y-6">{children}</div>}
-    </details>
+    <nav aria-label="Satellite sections" className="sticky top-0 z-20 my-4 flex flex-wrap items-center gap-x-5 border-b border-line bg-page text-sm">
+      {detail.shown === "reference" && <ManualTestBadge />}
+      {sections.map(({ id, label }) => (
+        <button key={id} aria-pressed={active === id} onClick={() => select(id)}
+          className="border-b-2 border-transparent py-3 font-medium text-muted hover:text-ink aria-pressed:border-accent aria-pressed:text-accent-strong">
+          {label}
+        </button>
+      ))}
+      <a href={hasOrbit ? "#orbit" : "#content"} className="ml-auto py-2 text-accent-strong">↑ {hasOrbit ? "Replay" : "Overview"}</a>
+    </nav>
   );
 }
 

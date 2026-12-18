@@ -107,7 +107,7 @@ export function StartPage() {
   const { list, error, reload } = useSatellites();
   const [selected, setSelected] = useState<number>();
   const [query, setQuery] = useState("");
-  const [orbit, setOrbit] = useState(false);
+  const [viewer, setViewer] = useState<"model" | "orbit" | null>(null);
   const satellites = list?.satellites ?? [];
   const hasOrbit = satellites.some((satellite) => satellite.tle);
   const matches = satellites.length > 1 ? matchingSatellites(satellites, query) : satellites;
@@ -129,24 +129,23 @@ export function StartPage() {
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-    <div className={current ? "flight-deck grid items-center gap-x-6 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]" : ""}>
+      <div className={current ? `flight-deck grid items-center gap-x-6 ${viewer ? "md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]" : "md:grid-cols-[minmax(0,1fr)_auto]"}` : ""}>
         {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
             next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
         {current && (
           <section className="min-w-0 py-2" aria-label="Satellite viewer">
-            {hasOrbit && (
-              <div className="mb-2 flex justify-center gap-6 text-sm">
-                {["3D satellite", "Orbit forecast"].map((label, i) => (
-                  <button key={label} aria-pressed={orbit === (i === 1)} onClick={() => setOrbit(i === 1)}
-                    className="border-b-2 border-transparent py-2 text-muted hover:text-ink aria-pressed:border-accent aria-pressed:text-accent-strong">
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <GlobeBoundary key={String(orbit)}>
-              {orbit && hasOrbit ? <Globe satellites={satellites} selected={current.norad} select={select} /> : <SatelliteScene />}
-            </GlobeBoundary>
+            <div className="flex flex-wrap justify-center gap-3 text-sm">
+              {(["model", "orbit"] as const).map((mode) => mode === "orbit" && !hasOrbit ? null : (
+                <button key={mode} aria-pressed={viewer === mode} onClick={() => setViewer(viewer === mode ? null : mode)}
+                  className="rounded-full border border-axis bg-page/60 px-4 py-2 text-ink hover:border-accent aria-pressed:border-accent aria-pressed:text-accent-strong">
+                  {mode === "model" ? "3D satellite" : "Orbit forecast"}
+                </button>
+              ))}
+              {viewer && <button className="text-muted" onClick={() => setViewer(null)}>Close</button>}
+            </div>
+            {viewer && <GlobeBoundary key={viewer}>
+              {viewer === "orbit" && hasOrbit ? <Globe satellites={satellites} selected={current.norad} select={select} /> : <SatelliteScene />}
+            </GlobeBoundary>}
             {!hasOrbit && <p className="text-center text-sm text-muted">No orbit records are available for the shortlist.</p>}
           </section>
         )}
@@ -180,7 +179,7 @@ export function StartPage() {
           )}
           {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
         </div>
-        <ul className="max-h-60 divide-y divide-line overflow-y-auto">
+        <ul className="max-h-[55vh] divide-y divide-line overflow-y-auto">
           {matches.map((satellite) => (
             <li key={satellite.norad} className="flex items-center">
               <button
@@ -200,6 +199,10 @@ export function StartPage() {
                 </span>
               </button>
               {(satellite.state === "decoded" || isManual(satellite)) && (
+                    <Link to={`/satellite/${satellite.norad}#data`} aria-label={`Measurements for ${satellite.name}`}
+                      className="hidden px-3 py-3 text-sm text-orchid hover:underline sm:inline">Measurements</Link>
+                  )}
+                  {(satellite.state === "decoded" || isManual(satellite)) && (
                 <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
                   className="px-3 py-3 text-sm whitespace-nowrap text-accent-strong hover:underline focus-visible:-outline-offset-2">
                   Details →
