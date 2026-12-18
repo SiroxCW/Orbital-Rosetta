@@ -4,6 +4,7 @@ Formats: contracts/README.md, section 4 (`frames.csv`, `orbit_context.csv`).
 """
 
 import csv
+import json
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -108,3 +109,17 @@ def read_messages(norad: int) -> list[Message]:
             "Run the orbit calculation again."
         )
     return [to_message(row, frame, orbit, orbit_path) for row, (frame, orbit) in enumerate(zip(frames, orbit_rows))]
+
+
+def read_satellite_name(norad: int) -> str:
+    """The satellite's name from meta.json, the only contract file that holds it."""
+    path = data_folder(norad) / "meta.json"
+    try:
+        name = json.loads(path.read_text(encoding="utf-8"))["name"]
+    except OSError:
+        raise PipelineError(f"{path} does not exist. Run the download first.") from None
+    except (ValueError, KeyError, TypeError):
+        raise PipelineError(f"{path} holds no satellite name.") from None
+    if not isinstance(name, str):
+        raise PipelineError(f"{path} holds no satellite name.")
+    return name
