@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { constants, eciToEcf, gstime, propagate, twoline2satrec } from "satellite.js";
 import { createServer } from "vite";
 
@@ -8,7 +10,7 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
 const { positions } = await vite.ssrLoadModule("/src/start/positions.ts");
-const { SatelliteDots } = await vite.ssrLoadModule("/src/start/Globe.tsx");
+const { default: Globe, SatelliteDots } = await vite.ssrLoadModule("/src/start/Globe.tsx");
 const { satellites } = example;
 const { norad, tle } = satellites.find((item) => item.tle);
 const epoch = new Date(tle.epoch_utc);
@@ -19,6 +21,14 @@ test("markers follow the TLE over time and omit missing orbit records", () => {
   assert.deepEqual(positions(satellites.filter((item) => !item.tle), epoch), []);
   const later = positions(satellites, new Date(epoch.getTime() + 60_000));
   assert.notDeepEqual(later[0].point, dots[0].point);
+});
+
+test("the globe shows a shared empty state instead of a canvas without positions", () => {
+  const missing = satellites.filter((item) => !item.tle);
+  const html = renderToStaticMarkup(createElement(Globe, { satellites: missing, selected: missing[0].norad }));
+  assert.match(html, /No data/);
+  assert.match(html, /No current positions/);
+  assert.doesNotMatch(html, /<canvas/);
 });
 
 test("the textured sphere matches Earth-fixed longitude, north and orbital altitude", () => {

@@ -1,6 +1,6 @@
 import { constants, eciToGeodetic, gstime, propagate, twoline2satrec } from "satellite.js";
 
-import type { Satellite } from "./satellites";
+import type { Satellite } from "../shared/api";
 
 export function positions(satellites: Satellite[], time: Date) {
   const siderealTime = gstime(time);

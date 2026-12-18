@@ -4,8 +4,10 @@ import { degreesLat, degreesLong } from "satellite.js";
 import type { Texture } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+import type { Satellite } from "../shared/api";
+import { EmptyState } from "../shared/EmptyState";
+import { formatCount, formatValue } from "../shared/format";
 import { positions } from "./positions";
-import type { Satellite } from "./satellites";
 import { earth, marker } from "./textures";
 
 interface GlobeProps {
@@ -67,22 +69,20 @@ export function SatelliteDots({ dots, selected, select, maps }: SceneProps & {
   ));
 }
 
-function Scene({ dots, selected, select, style }: SceneProps & { style: CSSStyleDeclaration }) {
+function Scene({ dots, selected, select }: SceneProps) {
   const maps = useMemo(() => ({
-    surface: earth(style),
-    active: marker(style, true),
-    normal: marker(style, false),
-  }), [style]);
+    surface: earth(),
+    active: marker(true),
+    normal: marker(false),
+  }), []);
   useEffect(() => () => Object.values(maps).forEach((map) => map.dispose()), [maps]);
 
   return (
     <>
       <Camera focus={dots.find((dot) => dot.norad === selected) ?? dots[0]} />
-      <ambientLight intensity={2.3} />
-      <directionalLight position={[3, 4, 2]} intensity={1.1} />
       <mesh onClick={(event) => event.stopPropagation()}>
         <sphereGeometry args={[1, 96, 64]} />
-        <meshLambertMaterial map={maps.surface} />
+        <meshBasicMaterial map={maps.surface} toneMapped={false} />
       </mesh>
       <SatelliteDots dots={dots} selected={selected} select={select} maps={maps} />
     </>
@@ -90,28 +90,25 @@ function Scene({ dots, selected, select, style }: SceneProps & { style: CSSStyle
 }
 
 export default function Globe({ satellites, selected, select }: GlobeProps) {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const style = useMemo(() => element && getComputedStyle(element), [element]);
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 5000);
     return () => clearInterval(timer);
   }, []);
   const dots = useMemo(() => positions(satellites, time), [satellites, time]);
+  if (!dots.length) return <EmptyState>No current positions could be calculated.</EmptyState>;
   const current = dots.find((dot) => dot.norad === selected);
   return (
-    <figure ref={setElement} className="border-neutral-200 bg-white text-center text-neutral-900">
+    <figure className="text-center">
       <div className="mx-auto aspect-square max-w-md cursor-grab active:cursor-grabbing">
-        {style && (
-          <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
-            <Scene dots={dots} selected={selected} select={select} style={style} />
-          </Canvas>
-        )}
+        <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
+          <Scene dots={dots} selected={selected} select={select} />
+        </Canvas>
       </div>
-      <figcaption className="space-y-1 text-sm text-neutral-600">
-        <p className="tabular-nums">
+      <figcaption className="space-y-1 text-sm text-muted">
+        <p className="text-ink tabular-nums">
           {current
-            ? `${degreesLat(current.latitude).toFixed(2)}° lat · ${degreesLong(current.longitude).toFixed(2)}° lon · ${Math.round(current.height)} km`
+            ? `${formatValue(degreesLat(current.latitude))}° lat · ${formatValue(degreesLong(current.longitude))}° lon · ${formatCount(Math.round(current.height))} km`
             : "No orbit position available for this satellite."}
         </p>
         <p>Estimated from orbit records. Drag to rotate.</p>
