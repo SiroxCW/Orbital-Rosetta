@@ -9,13 +9,45 @@ Usage, from the repository root:
 """
 
 import sys
+import time
+
+from backend.fetch.client import urllib_transport
+from backend.fetch.errors import FetchFailed
+from backend.fetch.files import REPO_ROOT
+from backend.fetch.run import load_token, run_fetch, run_shortlist
+
+USAGE = "usage: python -m backend.fetch <norad number> | shortlist"
 
 
-def main() -> int:
-    # Not exit code 0: that would tell the API that the files were written.
-    print("fetch: not built yet", file=sys.stderr)
-    return 1
+def _hide(token: str, text: str) -> str:
+    if token and token in text:
+        return text.replace(token, "[token]")
+    return text
+
+
+def main(arguments: list[str]) -> int:
+    if len(arguments) != 1:
+        print(USAGE, file=sys.stderr)
+        return 2
+    target = arguments[0]
+    if target != "shortlist" and (not target.isascii() or not target.isdigit() or int(target) < 1):
+        print(USAGE, file=sys.stderr)
+        return 2
+    token = ""
+    try:
+        token = load_token(REPO_ROOT / "config.json")
+        started = time.perf_counter()
+        if target == "shortlist":
+            summary = run_shortlist(token=token, transport=urllib_transport, sleep=time.sleep)
+        else:
+            summary = run_fetch(norad=int(target), token=token, transport=urllib_transport, sleep=time.sleep)
+        elapsed = time.perf_counter() - started
+        print(f"{summary} ({elapsed:.0f}s)")
+        return 0
+    except FetchFailed as error:
+        print(_hide(token, str(error)), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
