@@ -42,8 +42,10 @@ def data_file(settings: Settings, norad: int, name: str) -> Path:
     return settings.data_dir / str(norad) / name
 
 
-def result_file(settings: Settings, norad: int, name: str) -> Path:
-    return settings.results_dir / str(norad) / name
+def result_file(settings: Settings, runs: Runs, norad: int, name: str) -> Path:
+    """A result file of the satellite: from the app's own results, or from
+    the result made by hand while no run of the app has finished."""
+    return read_satellite(settings, runs, norad).result_dir(settings) / name
 
 
 def existing(path: Path, shown: str) -> Path:
@@ -92,8 +94,8 @@ def table_answer(path: Path) -> dict[str, Any]:
     return {"row_count": row_count, "columns": table}
 
 
-def decoded_answer(settings: Settings, norad: int) -> dict[str, Any]:
-    return table_answer(existing(result_file(settings, norad, "decoded.csv"), "decoded.csv"))
+def decoded_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
+    return table_answer(existing(result_file(settings, runs, norad, "decoded.csv"), "decoded.csv"))
 
 
 def sun_positions(path: Path, times: Column) -> dict[str, list[float]]:
@@ -152,13 +154,13 @@ def frame_answer(settings: Settings, norad: int, row_text: str) -> dict[str, Any
 # --- texts and files ---------------------------------------------------------
 
 
-def text_answer(settings: Settings, norad: int, name: str) -> dict[str, Any]:
-    path = existing(result_file(settings, norad, name), name)
+def text_answer(settings: Settings, runs: Runs, norad: int, name: str) -> dict[str, Any]:
+    path = existing(result_file(settings, runs, norad, name), name)
     return {"text": path.read_text(encoding="utf-8")}
 
 
-def decoder_file(settings: Settings, norad: int) -> Path:
-    return existing(result_file(settings, norad, "decoder.ksy"), "decoder.ksy")
+def decoder_file(settings: Settings, runs: Runs, norad: int) -> Path:
+    return existing(result_file(settings, runs, norad, "decoder.ksy"), "decoder.ksy")
 
 
 # --- the overview ------------------------------------------------------------
@@ -168,8 +170,9 @@ def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
     """The small things in one answer: the page asks for it every 2 seconds
     while a run goes on, so the fields appear as the pipeline finds them."""
     satellite = read_satellite(settings, runs, norad)
-    shown = f"results/{norad}/fields.json"
-    fields, fields_problem = read_own_json(result_file(settings, norad, "fields.json"), "fields.schema.json", shown, norad)
+    results = satellite.result_dir(settings)
+    shown = f"{results.parent.name}/{norad}/fields.json"
+    fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown, norad)
     return {
         "satellite": list_entry(norad, satellite, shortlist_entries(settings).get(norad)),
         "status": satellite.status,
@@ -178,9 +181,9 @@ def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
         "has": {
             "frames": data_file(settings, norad, "frames.csv").is_file(),
             "orbit": data_file(settings, norad, "orbit_context.csv").is_file(),
-            "decoded": result_file(settings, norad, "decoded.csv").is_file(),
-            "log": result_file(settings, norad, "log.md").is_file(),
-            "report": result_file(settings, norad, "report.md").is_file(),
-            "decoder": result_file(settings, norad, "decoder.ksy").is_file(),
+            "decoded": (results / "decoded.csv").is_file(),
+            "log": (results / "log.md").is_file(),
+            "report": (results / "report.md").is_file(),
+            "decoder": (results / "decoder.ksy").is_file(),
         },
     }

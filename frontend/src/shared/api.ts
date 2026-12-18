@@ -14,7 +14,11 @@ export interface Tle {
 }
 
 export interface Result {
-  source: "pipeline";
+  /**
+   * "pipeline": a run of this app made it. "reference": a person made it by
+   * hand before the build. A page that shows a reference result must say so.
+   */
+  source: "pipeline" | "reference";
   generated: string;
   field_count: number;
 }

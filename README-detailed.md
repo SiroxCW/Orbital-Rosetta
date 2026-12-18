@@ -120,6 +120,8 @@ The agent runs on Grok.
 
 Where there is no data, a view says "No data" and why. The reboot map is not built yet.
 
+A satellite for which the pipeline has not finished a run can show a result that was made by hand before the build. The page then says at the top that it is a manual test and when it was made, and the start page names the source. For SamSat-Ionosphere (61784) this is a manual test from 16 December 2026.
+
 ## Trust and validation
 
 - **Evidence per field.** Every label comes with the pattern that supports it.

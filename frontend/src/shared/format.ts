@@ -22,6 +22,27 @@ export function formatUtcDay(time: string | null): string {
   return time === null ? "unknown" : formatUtc(time).slice(0, 10);
 }
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** The day of a UTC time in words, for a sentence: "16 December 2026". */
+export function formatUtcLongDay(time: string): string {
+  const [year, month, day] = formatUtc(time).slice(0, 10).split("-").map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
 /** 25330 becomes "25,330". Null becomes "unknown". */
 export function formatCount(count: number | null): string {
   return count === null ? "unknown" : count.toLocaleString("en-US");

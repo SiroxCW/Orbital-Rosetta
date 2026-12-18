@@ -31,6 +31,7 @@ import { Button, ButtonLink, DownloadLink } from "../shared/Button";
 import { Chart } from "../shared/Chart";
 import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
+import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
@@ -56,6 +57,7 @@ import { Table, Td, Th, Tr } from "../shared/Table";
 | `<Table>`, `<Th>`, `<Td>`, `<Tr onClick={...} selected={...}>` | A table. `numeric` on `Th` and `Td` for numbers |
 | `<EmptyState>Why there is nothing.</EmptyState>` | Where there is no data. Shows "No data" and the reason |
 | `<ErrorNote>{error}</ErrorNote>` | An error, for example the `error` of a hook |
+| `<Notice title="..." aside={...}>Text</Notice>` | Something the reader must not miss and that is not an error, for example that a result is a manual test |
 
 The frame around every page (`Layout`, with the SatNOGS credit) is already
 set in `App.tsx`. A page starts with its `PageHeader`.
@@ -97,6 +99,7 @@ import { formatAmount, formatCount, formatUtc, formatUtcDay, formatValue } from 
 
 formatUtc("2026-12-18T13:05:00Z")   // "2026-12-18 13:05 UTC"
 formatUtcDay("2026-12-18T13:05:00Z") // "2026-12-18"
+formatUtcLongDay("2026-12-16T09:00:00Z") // "16 December 2026", for a sentence
 formatCount(25330)                   // "25,330"
 formatAmount(1, "duplicate")         // "1 duplicate", and "3 duplicates" for 3
 formatValue(7412.123)                // "7,412.12"

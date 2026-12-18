@@ -31,7 +31,7 @@ from backend.api.main import create_app
 from backend.api.runs import Runs, start_shortlist_if_needed
 from backend.api.settings import Settings
 from backend.api.status import make_status, read_status, write_status
-from backend.api.tests.conftest import write
+from backend.api.tests.conftest import put_reference, write
 from backend.check.checks import check_satellite, schema_problems
 
 NORAD = 99999
@@ -275,6 +275,18 @@ def test_decode_answers_at_once_and_ends_decoded(settings: Settings, app: FastAP
     entry = api.get("/api/satellites").json()["satellites"][0]
     assert (entry["state"], entry["result"]["field_count"]) == ("decoded", 5)
     assert_contract_is_kept(settings)
+
+
+def test_decode_on_a_reference_result_runs_the_real_chain(settings: Settings, app: FastAPI, api: TestClient) -> None:
+    put_reference(settings)
+    assert api.get("/api/satellites").json()["satellites"][0]["result"]["source"] == "reference"
+    started = post(api, "decode", 202)
+    assert started["state"] == "running"
+    # From the start of the run on, the result made by hand is not shown.
+    assert api.get(f"/api/satellites/{NORAD}/detail").json()["satellite"]["result"] is None
+    wait_for_the_end(app)
+    entry = api.get("/api/satellites").json()["satellites"][0]
+    assert (entry["state"], entry["result"]["source"]) == ("decoded", "pipeline")
 
 
 @pytest.mark.usefixtures("nothing_on_disk")

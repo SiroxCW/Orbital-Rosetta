@@ -216,7 +216,7 @@ export function MagneticMap({ orbit, fields, decoded }: MagneticMapProps) {
         <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
           <ValueMap title="IGRF model: expected field strength" points={model} ramp={RAMPS.first} unit="nT" />
           {fields === null || decoded === null ? (
-            <EmptyState>The pipeline has not written decoded values to compare with.</EmptyState>
+            <EmptyState>There are no decoded values to compare with.</EmptyState>
           ) : (
             <MeasuredMap fields={fields} decoded={decoded} />
           )}

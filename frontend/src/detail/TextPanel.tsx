@@ -31,7 +31,7 @@ export function TextPanel({ norad, what, title, note, exists, version, followEnd
 
   return (
     <Panel title={title} note={note}>
-      {!exists && <EmptyState>The pipeline has not written this text.</EmptyState>}
+      {!exists && <EmptyState>There is no such text for this satellite.</EmptyState>}
       {text.error !== null && <ErrorNote>{text.error}</ErrorNote>}
       {text.value !== null && (
         <pre

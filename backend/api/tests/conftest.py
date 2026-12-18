@@ -36,9 +36,23 @@ def settings(tmp_path: Path, dist: Path) -> Settings:
         satellites_file=copy / "satellites.json",
         data_dir=copy / "data",
         results_dir=copy / "results",
+        reference_dir=tmp_path / "reference",
         frontend_dist=dist,
         command_package="backend.api.tests.commands",
     )
+
+
+def put_reference(settings: Settings, norad: int = 99999) -> Path:
+    """Puts the example result into the place of a result made by hand, and
+    removes the app's own result for that satellite."""
+    shutil.rmtree(settings.results_dir / str(norad))
+    folder = settings.reference_dir / str(norad)
+    shutil.copytree(EXAMPLES / "results" / str(norad), folder)
+    (folder / "status.json").unlink()
+    write(folder / "report.md", "# Report\n\nMade by hand.\n")
+    write(folder / "log.md", "# Log\n\n- Made by hand.\n")
+    write(folder / "decoder.ksy", "meta:\n  id: example\n")
+    return folder
 
 
 @pytest.fixture
