@@ -13,7 +13,7 @@ from typing import Any
 
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.framing import is_text, radio_header_length, split
-from backend.pipeline.grok import Model
+from backend.pipeline.model import Model
 from backend.pipeline.inputs import Message
 
 MIN_MESSAGES = 1000

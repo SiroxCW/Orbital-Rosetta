@@ -17,11 +17,12 @@ from backend.pipeline.feasibility import (
     measure,
     model_verdict,
 )
-from backend.pipeline.grok import GrokModel, Model
 from backend.pipeline.inputs import Message, read_messages, read_satellite_name
 from backend.pipeline.ksy import TypeLayout, decoder_id, ksy_text, type_layouts
+from backend.pipeline.model import Model
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder, write_text
 from backend.pipeline.physics import DecodedColumn, match_against_physics
+from backend.pipeline.providers import model_from_config
 from backend.pipeline.report import write_report
 from backend.pipeline.sorting import Sorted, sort_messages
 
@@ -60,7 +61,8 @@ def check_model_access(model: Model, status: StatusWriter, log: Log) -> None:
     Any JSON object passes. The model sometimes declines this question because it holds no
     measurements, and such an answer shows access just as well. `ask` raises on everything else.
     """
-    status.running(1, "Asking the Grok model whether it is reachable.")
+    log.note(f"Model provider: {model.provider}. Model: {model.name}.")
+    status.running(1, f"Asking model {model.name} whether it is reachable.")
     answer = model.ask(MODEL_INSTRUCTIONS, 'This is an access test. Answer with {"access": "ok"}.')
     tokens = "" if answer.total_tokens is None else f" ({answer.total_tokens} tokens)"
     log.note(f"Model {model.name} is reachable{tokens}. It has judged nothing yet.")
@@ -89,7 +91,7 @@ def check_feasibility(
         )
     verdict = fixed_limit_verdict(measured, min_messages)
     if verdict is None:
-        status.running(2, "The Grok model is judging the measurements.")
+        status.running(2, f"Model {model.name} is judging the measurements.")
         verdict, reason = model_verdict(measured, model, MODEL_INSTRUCTIONS)
         log.note(f"Reason given by the model: {reason}")
     log.note(f"Verdict: {verdict.state} (decided by {verdict.decided_by}). {verdict.message}")
@@ -186,6 +188,7 @@ def run_steps(
         sorted_messages.types,
         sorted_messages.labels,
         fields.fields,
+        f"Model provider: {model.provider}. Model: {model.name}.",
     )
     layouts = write_outputs(norad, sorted_messages, columns, fields, report, status, log)
     decoder = run_decoder_test(norad, sorted_messages, layouts, report, status, log)
@@ -199,7 +202,7 @@ def run_steps(
 def run(
     norad: int,
     check_only: bool,
-    make_model: Callable[[], Model] = GrokModel.from_config,
+    make_model: Callable[[], Model] = model_from_config,
     min_messages: int = MIN_MESSAGES,
 ) -> int:
     """Runs the pipeline for one satellite and returns the exit code.

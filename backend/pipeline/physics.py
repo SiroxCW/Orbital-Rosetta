@@ -9,7 +9,7 @@ from backend.pipeline.candidates import MessageType
 from backend.pipeline.clocks import DESCRIPTION as CLOCK_DESCRIPTION
 from backend.pipeline.clocks import clock_findings
 from backend.pipeline.findings import Finding, Judgment, formula_factor, judge, to_field
-from backend.pipeline.grok import Model
+from backend.pipeline.model import Model
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
 from backend.pipeline.sums import DESCRIPTION as SUM_DESCRIPTION
 from backend.pipeline.sums import sum_findings
@@ -135,7 +135,7 @@ def match_against_physics(
         log.note(test_notes[-1])
         if not findings:
             continue
-        status.running(4, f"The Grok model is naming {len(findings)} findings of the test for {name}.")
+        status.running(4, f"Model {model.name} is naming {len(findings)} findings of the test for {name}.")
         judgments, problems = judge(findings, description, model, instructions)
         if problems:
             log.note(

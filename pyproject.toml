@@ -12,6 +12,7 @@ dependencies = [
     "ppigrf==2.2.0",
     "sgp4==2.27",
     "kaitaistruct==0.11",
+    "anthropic==2.22.0",
 ]
 
 [dependency-groups]
