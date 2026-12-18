@@ -282,8 +282,9 @@ def test_decode_on_a_reference_result_runs_the_real_chain(settings: Settings, ap
     assert api.get("/api/satellites").json()["satellites"][0]["result"]["source"] == "reference"
     started = post(api, "decode", 202)
     assert started["state"] == "running"
-    # From the start of the run on, the result made by hand is not shown.
-    assert api.get(f"/api/satellites/{NORAD}/detail").json()["satellite"]["result"] is None
+    # While the run goes on, the result made by hand stays below its status.
+    during = api.get(f"/api/satellites/{NORAD}/detail").json()
+    assert (during["status"]["state"], during["satellite"]["result"]["source"]) == ("running", "reference")
     wait_for_the_end(app)
     entry = api.get("/api/satellites").json()["satellites"][0]
     assert (entry["state"], entry["result"]["source"]) == ("decoded", "pipeline")

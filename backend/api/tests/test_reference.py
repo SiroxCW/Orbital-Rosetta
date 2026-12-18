@@ -1,7 +1,8 @@
-"""A result made by hand is shown while the app has no finished run
-(contracts/README.md, section 4, `reference/<norad>/`)."""
+"""A result made by hand is shown while the app has no decoded result of
+its own (contracts/README.md, section 4, `reference/<norad>/`)."""
 
 import json
+import shutil
 from typing import Any
 
 import pytest
@@ -67,7 +68,15 @@ def test_detail_calls_serve_the_reference_files(settings: Settings, client: Test
     assert answer["satellite"]["result"]["source"] == "reference"
     assert answer["fields"] == EXAMPLE_FIELDS
     assert answer["fields_problem"] is None
-    assert answer["has"] == {"frames": True, "orbit": True, "decoded": True, "log": True, "report": True, "decoder": True}
+    assert answer["has"] == {
+        "frames": True,
+        "orbit": True,
+        "decoded": True,
+        "log": True,
+        "report": True,
+        "decoder": True,
+        "run_log": False,
+    }
     base = f"/api/satellites/{NORAD}"
     assert client.get(f"{base}/decoded").json()["row_count"] == 7
     assert client.get(f"{base}/report").json() == {"text": "# Report\n\nMade by hand.\n"}
@@ -101,19 +110,58 @@ def test_without_a_reference_the_satellite_stays_not_checked(settings: Settings,
     ],
     ids=lambda own: own["state"],
 )
-def test_the_apps_own_news_come_before_the_reference(own: dict[str, Any], settings: Settings, client: TestClient) -> None:
+def test_a_run_without_a_result_keeps_the_reference_below_its_status(
+    own: dict[str, Any], settings: Settings, client: TestClient
+) -> None:
     put_reference(settings)
     write_status(settings.results_dir, own)
+    # What a started run leaves behind must not replace the result made by hand.
+    write(settings.results_dir / str(NORAD) / "log.md", "# Log\n\n- Step 1 started.\n")
     if own["state"] == "running":
         # A run that is on disk but not alive would be reported as stopped.
         client.app.state.runs.is_active = lambda norad: True  # type: ignore[attr-defined]
         client.app.state.runs.died = lambda norad: False  # type: ignore[attr-defined]
     listed = entry(client)
-    assert (listed["state"], listed["result"]) == (own["state"], None)
+    assert listed["state"] == own["state"]
+    assert listed["result"]["source"] == "reference"
+    assert status(client) == own
     answer = detail(client)
-    assert answer["fields"] is None
-    assert answer["has"]["decoded"] is False
-    assert client.get(f"/api/satellites/{NORAD}/decoded").status_code == 404
+    assert answer["status"] == own
+    assert answer["fields"]["generated"] == EXAMPLE_FIELDS["generated"]
+    assert answer["has"]["decoded"] is True
+    assert client.get(f"/api/satellites/{NORAD}/decoded").status_code == 200
+    # The log below the result is the one of the manual test. The run has its own.
+    assert "Made by hand" in client.get(f"/api/satellites/{NORAD}/log").json()["text"]
+    assert answer["has"]["run_log"] is True
+    assert "Step 1 started" in client.get(f"/api/satellites/{NORAD}/run-log").json()["text"]
+
+
+def test_a_run_that_stopped_keeps_the_reference(settings: Settings, client: TestClient) -> None:
+    put_reference(settings)
+    write_status(settings.results_dir, make_status(NORAD, "running", stage="download", started_at_utc=STARTED))
+    client.app.state.runs.died = lambda norad: True  # type: ignore[attr-defined]
+    listed = entry(client)
+    assert listed["state"] == "failed"
+    assert listed["result"]["source"] == "reference"
+
+
+def test_a_run_without_a_result_and_without_a_reference_shows_only_its_status(
+    settings: Settings, client: TestClient
+) -> None:
+    put_reference(settings)
+    shutil.rmtree(settings.reference_dir)
+    own = make_status(NORAD, "failed", message="The download failed.", started_at_utc=STARTED, finished_at_utc=FINISHED)
+    write_status(settings.results_dir, own)
+    assert entry(client)["result"] is None
+    answer = detail(client)
+    assert (answer["fields"], answer["fields_problem"]) == (None, None)
+    assert answer["has"]["run_log"] is False
+    assert client.get(f"/api/satellites/{NORAD}/run-log").status_code == 404
+
+
+def test_no_run_log_is_offered_for_a_reference_without_a_run(settings: Settings, client: TestClient) -> None:
+    put_reference(settings)
+    assert detail(client)["has"]["run_log"] is False
 
 
 def test_the_apps_own_result_comes_before_the_reference(settings: Settings, client: TestClient) -> None:
@@ -134,6 +182,16 @@ def test_broken_reference_is_reported_and_not_skipped(settings: Settings, client
     assert answer["state"] == "failed"
     assert "reference/99999/fields.json breaks the contract" in answer["message"]
     assert entry(client)["result"] is None
+
+
+def test_broken_reference_under_a_run_keeps_the_runs_status(settings: Settings, client: TestClient) -> None:
+    folder = put_reference(settings)
+    write(folder / "fields.json", json.dumps(dict(EXAMPLE_FIELDS, norad=12345)))
+    own = make_status(NORAD, "not_decodable", message="Too few messages.", started_at_utc=STARTED, finished_at_utc=FINISHED)
+    write_status(settings.results_dir, own)
+    assert status(client) == own
+    assert entry(client)["result"] is None
+    assert "reference/99999/fields.json breaks the contract" in detail(client)["fields_problem"]
 
 
 def test_reference_folder_is_found_in_the_repository_root(monkeypatch: pytest.MonkeyPatch) -> None:

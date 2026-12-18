@@ -296,17 +296,21 @@ These columns are always present:
 ### `reference/<norad>/` (made by hand; only the API reads)
 
 A result that a person made by hand before the build. It gives a satellite
-something to show before the pipeline has finished a run for it. It has the
-files and formats of `results/<norad>/`, without `status.json`. `fields.json`
-must be there. The other files may be missing.
+something to show as long as the pipeline has no decoded result for it. It
+has the files and formats of `results/<norad>/`, without `status.json`.
+`fields.json` must be there. The other files may be missing.
 
-- The API serves it in place of `results/<norad>/` while the satellite has
-  no finished run, which means: there is no `results/<norad>/status.json`.
-  From the moment a run starts, the app's own files are shown, whatever the
-  run ends with.
-- The satellite then has `state` `decoded`, and `result.source` is
-  `reference` instead of `pipeline`. `result.generated` is the `generated` of
-  the reference `fields.json`.
+- The API serves it in place of the result files in `results/<norad>/` as
+  long as the app's own state is not `decoded`. A run that is going on, that
+  failed or that ended `not_decodable` never takes it away.
+- The list entry then has `result.source` `reference` instead of `pipeline`.
+  `result.generated` is the `generated` of the reference `fields.json`.
+- What `state` and the status say depends on whether the app has run:
+  - No `results/<norad>/status.json`: `state` is `decoded`. The status is
+    made up by the API and says in `message` that it is a manual test.
+  - Otherwise `state` and the status are the app's own (`running`, `ready`,
+    `failed` or `not_decodable`), and `result` is filled all the same. The
+    pages show that status at the top and the reference result below it.
 - Every page that shows such a result says that it is a manual test and when
   it was made. It is never presented as a run of the app.
 - No command reads or writes this folder. It is not committed. It lies in the
@@ -337,8 +341,15 @@ must be there. The other files may be missing.
   | `ready` | "Decode" (calls `decode`) | |
   | `running` | none | `step_name` and `message` |
   | `decoded` | "View data" (opens `/satellite/<norad>`) | `result.source`, `result.generated` |
-  | `not_decodable` | none | `message` |
+  | `not_decodable` | "View messages" (opens `/satellite/<norad>`) | The words "Nothing to decode" and `message` |
   | `failed` | "Try again" (calls `decode`) | `message` |
+
+- `not_decodable` is a result, not a failure. Pages call it "Nothing to
+  decode". The name of the state does not change.
+- When `result` is filled while `state` is not `decoded`, it is a reference
+  result (section 4, `reference/<norad>/`). The start page then shows "View
+  data", `result.source` and `result.generated` in addition to what the
+  table says for the state.
 
 - `result.source` is `pipeline` for a result of the app and `reference` for a
   result made by hand (section 4, `reference/<norad>/`).
