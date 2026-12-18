@@ -1,0 +1,11 @@
+{
+  "norad": 99999,
+  "state": "running",
+  "stage": "pipeline",
+  "step": 4,
+  "step_name": "Match against physics",
+  "message": "Testing 14 candidate values against sunlight and shadow",
+  "started_at_utc": "2026-12-18T13:02:11Z",
+  "finished_at_utc": null,
+  "fields_found": 5
+}

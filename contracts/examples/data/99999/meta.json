@@ -1,0 +1,9 @@
+{
+  "norad": 99999,
+  "name": "Example-Sat",
+  "message_count": 7,
+  "first_message_utc": "2026-12-10T06:01:10Z",
+  "last_message_utc": "2026-12-12T23:10:00Z",
+  "fetched_at_utc": "2026-12-18T11:20:00Z",
+  "source": "api"
+}

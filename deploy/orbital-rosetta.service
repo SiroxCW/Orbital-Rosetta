@@ -1,0 +1,18 @@
+[Unit]
+Description=Orbital Rosetta test instance (main branch)
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/services/Orbital-Rosetta/app
+ExecStart=/usr/bin/env bash %h/services/Orbital-Rosetta/app/deploy/run.sh
+Environment=ROSETTA_PORT=8010
+Environment=ROSETTA_DATA_DIR=%h/services/Orbital-Rosetta/shared/data
+Environment=ROSETTA_RESULTS_DIR=%h/services/Orbital-Rosetta/shared/results
+Restart=on-failure
+RestartSec=2
+# A restart stops only the web server. A decode that is running at that
+# moment keeps going.
+KillMode=process
+
+[Install]
+WantedBy=default.target

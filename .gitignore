@@ -1,0 +1,7 @@
+config.json
+/data/
+/results/
+.venv/
+.idea
+node_modules/
+frontend/dist*/

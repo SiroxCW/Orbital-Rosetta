@@ -1,0 +1,8 @@
+frame_row,frame_utc,observer,time_quality,duplicate,frame_len,frame_type,record_type,record_index,record_utc,rx_illum,rx_lat,rx_lon,rx_alt_km,flags,batt_mv,cell1_mv,cell2_mv,temp_c
+0,2026-12-10 06:01:10,EXAMPLE1-JN88ee,ok,0,32,status,STATUS,0,,sunlit,51.2,14.8,517.3,9,7412,3705,3707,4.5
+1,2026-12-10 06:01:40,EXAMPLE1-JN88ee,ok,0,32,status,STATUS,0,,sunlit,49.4,14.1,517.1,9,7420,3709,3711,4.6
+2,2026-12-10 06:01:41,EXAMPLE2-JO62qm,ok,1,32,status,STATUS,0,,sunlit,49.3,14.1,517.1,9,7420,3709,3711,4.6
+3,2026-12-11 17:55:03,EXAMPLE3-IN80dk,fixed_-2h,0,34,text_beacon,,,,eclipse,38.9,-4.2,521.0,,,,,
+4,2026-12-12 18:39:30,EXAMPLE1-JN88ee,ok,0,32,status,STATUS,0,,eclipse,47.7,17.3,519.6,1,7198,3598,3600,-2.1
+5,2026-12-12 18:40:02,EXAMPLE1-JN88ee,ok,0,32,status,STATUS,0,,eclipse,45.8,16.6,519.4,1,7190,3594,3596,-2.3
+6,2026-12-12 23:10:00,EXAMPLE4-KO05aa,bad,0,32,status,STATUS,0,,sunlit,-12.6,101.4,523.8,9,7305,3651,3654,1.2

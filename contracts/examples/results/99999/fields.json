@@ -1,0 +1,78 @@
+{
+  "satellite": "Example-Sat",
+  "norad": 99999,
+  "method": "blind (no documentation consulted)",
+  "generated": "2026-12-18T13:05:00Z",
+  "layout_notes": [
+    "MADE-UP EXAMPLE. It shows the shape of this file only.",
+    "Radio header 16 bytes, then either a 16-byte status body or a text beacon",
+    "Some stations add a 2-byte checksum at the end of the message"
+  ],
+  "fields": [
+    {
+      "record": "status body (16 B, starts after the radio header)",
+      "offset": 0,
+      "type": "u16 LE",
+      "name": "status flags (meaning unknown)",
+      "unit": "",
+      "formula": "raw",
+      "confidence": "none",
+      "evidence": "Takes only the values 1 and 9. No link to sunlight, position or time found.",
+      "plot": "",
+      "columns": ["flags"],
+      "independent": "yes"
+    },
+    {
+      "record": "status body (16 B, starts after the radio header)",
+      "offset": 2,
+      "type": "u16 LE",
+      "name": "battery pack voltage",
+      "unit": "mV",
+      "formula": "raw",
+      "confidence": "high",
+      "evidence": "Equals cell 1 + cell 2 in every message. Lower in shadow than in sunlight.",
+      "plot": "",
+      "columns": ["batt_mv"],
+      "independent": "yes"
+    },
+    {
+      "record": "status body (16 B, starts after the radio header)",
+      "offset": 4,
+      "type": "2 x u16 LE",
+      "name": "battery cell voltages",
+      "unit": "mV",
+      "formula": "raw",
+      "confidence": "high",
+      "evidence": "Both stay between 3,000 and 4,200. Their sum equals the pack voltage in every message.",
+      "plot": "",
+      "columns": ["cell1_mv", "cell2_mv"],
+      "independent": "yes"
+    },
+    {
+      "record": "status body (16 B, starts after the radio header)",
+      "offset": 8,
+      "type": "i16 LE",
+      "name": "temperature",
+      "unit": "C",
+      "formula": "raw / 10",
+      "confidence": "medium (which part of the satellite is unknown)",
+      "evidence": "Changes slowly. Lower in shadow than in sunlight.",
+      "plot": "",
+      "columns": ["temp_c"],
+      "independent": "yes"
+    },
+    {
+      "record": "text beacon",
+      "offset": null,
+      "type": "ASCII text",
+      "name": "beacon text",
+      "unit": "",
+      "formula": "raw",
+      "confidence": "high",
+      "evidence": "Readable text that contains the satellite's name.",
+      "plot": "",
+      "columns": [],
+      "independent": "yes"
+    }
+  ]
+}

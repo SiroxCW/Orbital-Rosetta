@@ -1,0 +1,200 @@
+# Orbital Rosetta: Design and Features
+
+This document describes what Orbital Rosetta does, what the user gets, and what we can and cannot claim about it. It is not an implementation plan.
+
+## Purpose
+
+Turn raw satellite telemetry that has no decoder into readable values and a reusable decoder, without any knowledge of the format. The agent treats orbital physics as ground truth: the satellite's position and lighting at every moment are known, so values that react to them can be identified.
+
+## Scope: which satellites
+
+- **In scope:** satellites that transmit on amateur radio frequencies. The ITU Radio Regulations (No. 25.2A) forbid encoding amateur transmissions to hide their meaning. Only the command signals sent up to the satellite are exempt.
+- **Preferred:** satellites whose frequency use is IARU coordinated. The coordination form asks every team whether its telemetry formats will be public.
+- **Out of scope:** commercial and government satellites on other frequencies. They are allowed to encrypt.
+- **Needed:** enough recorded messages, roughly 1,000 or more, spread across sunlight and shadow, and an orbit history for the same period.
+
+## Input and output
+
+**Input**
+- Recorded raw messages (frames) from one satellite, each with the time it was received and the station that received it
+- The satellite's orbit history: orbit records for the whole period, not one snapshot
+
+**Output**
+- A list of identified fields: name, position in the message, unit, conversion formula
+- A confidence level and the evidence for each field
+- Decoded telemetry for all recorded messages
+- A health timeline, and a reboot map where the satellite reports its uptime
+- A decoder file in Kaitai Struct format, the format SatNOGS uses, tested against all messages
+- A visible log of the agent's reasoning
+
+## How it reaches an answer
+
+1. **Check that decoding is possible.** Data that looks like random noise is reported as encrypted or scrambled. Plain text is reported as already readable. In both cases the agent stops instead of guessing.
+2. **Clean the data.** Remove duplicates and messages produced by ground software. Check each station's timestamps against the orbit: the satellite must have been above that station's horizon when the message arrived. Timestamps that fail are corrected or left out.
+3. **Sort the messages.** Separate different message types and remove the standard radio header. Some satellites replay stored records, which carry their own clock, next to live messages. These are separated and dated.
+4. **Add orbit context.** For every message: was the satellite in sunlight or shadow, and where above Earth was it? The orbit record closest in time is used.
+5. **Find candidate values.** Work out where values start and end, how large they are and how they are encoded.
+6. **Match against physics.** Compare how each candidate behaves over time with the patterns below.
+7. **Name and calibrate.** Assign a name, a unit and a conversion that gives physically sensible numbers.
+8. **Cross-check.** Fields have to agree with each other. Battery cells have to add up to the pack voltage. If solar power drops to zero, battery voltage should start falling.
+9. **Save the blind result, then look for outside evidence.** Mission website, papers, and the team's posts on X. Whatever is found is recorded separately, so it stays clear which fields came from the data alone.
+10. **Produce and verify the decoder.** Compile it, run it against every recorded message, compare the output with the decoded values, and repair what fails.
+
+Steps 5 to 8 repeat until no new fields are found.
+
+## Physics patterns
+
+| Behaviour in the data | Conclusion |
+|---|---|
+| Counts up at a steady rate | Clock or uptime |
+| Never changes | Satellite ID or fixed header |
+| Rarely steps up by 1, and uptime resets with it | Reboot counter |
+| High in sunlight, near zero in shadow | Solar panel current or power |
+| Falls in shadow, recovers in sunlight | Battery voltage |
+| Slow swing once per orbit | Temperature |
+| Several values add up to another value in the same message | Parts and their total, such as battery cells and pack voltage |
+| Follows Earth's magnetic field along the orbit | Magnetometer |
+| Spikes over the South Atlantic radiation hotspot | Radiation or error counter |
+| Matches the computed position | GPS latitude, longitude, altitude |
+| Looks like noise | Checksum, or not a real field |
+
+## Features built on the decoded data
+
+### Health timeline
+
+Battery voltage, state of charge, temperatures and other health values over time for one satellite, including its last period before it went silent or left orbit. This is the view a team needs to find out how a satellite aged and why it failed.
+
+### Reboot map
+
+A world map with one dot for every restart of the satellite's onboard computer, placed where the satellite was at that moment.
+
+- The restart time comes from the uptime counter: time of reception minus uptime.
+- Not every satellite sends an uptime counter.
+- The South Atlantic Anomaly is outlined on the map. Dots that cluster there point to radiation. Dots spread evenly point to power or software problems, or to scheduled restarts.
+- A map alone is not proof. The share of restarts inside the anomaly has to be compared with the share expected by chance.
+- With many restarts, the dots can become a heat map. It has to show restarts per time spent over a region, otherwise busy regions look bad for no reason.
+
+Limits: a satellite without an uptime counter gets no reliable map. Only the latest restart before each received message can be located. Not every restart is caused by radiation.
+
+## Role of the agent
+
+Deterministic parts: orbit calculation, data cleaning and statistics.
+
+Agent parts:
+- choosing which hypotheses to test next
+- judging ambiguous results (current vs. voltage, which sensor, which unit)
+- handling satellite-specific quirks without new hand-written rules
+- finding and using outside evidence
+- writing, testing and repairing the decoder
+
+The agent runs on Grok.
+
+## What the user sees
+
+1. **Raw view:** the hex messages, with identified fields highlighted in colour.
+2. **Field table:** name, current value, unit, confidence, and the reason for the label.
+3. **Proof charts:** each field over time with shadow periods shaded, so the match is visible at a glance.
+4. **Health timeline:** the satellite's condition over time.
+5. **Reboot map:** where the onboard computer restarted, when the data allows it.
+6. **Decoder download:** ready to submit to SatNOGS.
+7. **Agent log:** hypotheses tried, accepted and rejected.
+
+## Trust and validation
+
+- **Evidence per field.** Every label comes with the pattern that supports it.
+- **Independent evidence only.** A signal that was used to calibrate something cannot also count as proof for it. Each piece of evidence is marked as independent or not.
+- **Unknown stays unknown.** Bytes the agent cannot explain are marked as unidentified, not guessed.
+- **Blind first.** The result from data alone is saved before any published information is looked at.
+- **Tested decoder.** A decoder file that compiles is not yet a working decoder. It counts only when it reproduces the decoded values for all messages.
+- **Benchmark mode.** Run the agent on a satellite whose format is already known, with that knowledge hidden. The result is a score: how many fields were found and labelled correctly. A natural test set exists: 184 satellites have a published format in gr-satellites but no decoded data in SatNOGS.
+
+## How big is the gap
+
+| Group | Satellites |
+|---|---|
+| Have recorded messages in SatNOGS | 1,764 |
+| Have decoded data in SatNOGS | 210 (12%) |
+| Have no decoded data in SatNOGS | 1,554 (88%) |
+| of those: fewer than 1,000 messages | 953 |
+| of those: enough data, format already published in gr-satellites | 184 |
+| of those: enough data, no decoder in either project | 417 |
+| Estimated realistic targets (amateur frequencies) | about 130, range 83 to 189 |
+| Estimated strict targets (IARU coordinated) | about 50, range 24 to 103 |
+
+How these numbers were made:
+- Counted from the public SatNOGS statistics table on 15 December 2026 and the gr-satellites repository as of 11 December 2026.
+- The last two rows are estimates. 48 of the 417 satellites were drawn at random: 15 transmit on amateur frequencies, 6 of them IARU coordinated. The ranges are 95% intervals.
+- The contents of the messages were not inspected. The method is untested. These are candidates, not results.
+
+For comparison: the 210 decoded satellites are the result of volunteers writing decoders by hand since at least 2019.
+
+## What we claim and what we don't
+
+**We claim**
+- Orbital Rosetta can help teams and researchers understand how a small satellite behaved in orbit and why it failed, by making health data readable that had no decoder.
+- Where a satellite reports its uptime, it can show where restarts happened.
+- It is a tool for science, not a scientific result.
+
+**Why this kind of data matters**
+- The PicSat and LightCube teams used telemetry received by radio amateurs and SatNOGS stations to analyse how their satellites failed.
+- In one CubeSat failure database, 18% were dead on arrival and a third of all failures had no known cause.
+- Memory errors logged by the UoSAT-2 satellite fell overwhelmingly inside the South Atlantic Anomaly. ESA still uses that map to illustrate the anomaly.
+- In 2024 an ESA and Airbus team published ten years of radiation-caused memory errors from the three Swarm satellites.
+- AMSAT reports that its Fox satellites restart every few days or weeks, most often over the South Atlantic Anomaly.
+
+**We do not claim**
+- Any benefit for astronomy, climate research, light pollution or collision avoidance.
+- That it decodes most satellites without a decoder.
+- That it works on commercial or encrypted satellites.
+- That restarts are caused by radiation.
+- That the reboot map measures the radiation belt. It shows where restarts happened.
+- That the fields it identifies are confirmed. Only the satellite's team can confirm them.
+
+## Limits
+
+- Starts from already received and demodulated messages. No radio signal processing.
+- Values with no physical signature, such as software flags or settings, cannot be identified from physics alone. Most satellites will be decoded in part, not in full.
+- Low satellites change their orbit quickly, so the orbit history has to be dense enough for the whole period.
+- Often one or a few stations supply most messages. Live data then covers only parts of the orbit.
+- Timestamps come from volunteer stations and can be wrong.
+- A rule against encryption does not guarantee that every team follows it.
+- Read-only. It never transmits anything to a satellite.
+- Results are well-supported hypotheses until the satellite's team confirms them.
+
+## Beyond satellites
+
+The same idea might apply to other devices that send undocumented data while their physical situation is known, such as factory machines or vehicles. This is untested.
+
+## Sources
+
+Satellite data comes from SatNOGS and is licensed CC BY-SA 4.0.
+
+- [SatNOGS DB statistics](https://db.satnogs.org/stats/)
+- [IAU SatChecker: orbit history](https://satchecker.readthedocs.io/en/latest/tools_tle.html)
+- [gr-satellites](https://github.com/daniestevez/gr-satellites)
+- [ITU Radio Regulations, Article 25 (extract)](https://ancom.ro/uploads/links_files/form_ram_extras_din_reglementari_internationale_UIT_regulamentul_radiocomunicatiilor_art_25.pdf)
+- [IARU amateur satellite coordination request form](https://www.iaru.org/wp-content/uploads/2019/12/iaru_amateur_satellite_coordination_request_v39.doc)
+- [ESA: Spacecraft faults more common over the South Atlantic (UoSAT-2)](https://www.esa.int/ESA_Multimedia/Images/2005/01/Spacecraft_faults_more_common_over_the_South_Atlantic)
+- [ESA: Swarm vs. space radiation, the first 10 years](https://www.esa.int/Enabling_Support/Space_Engineering_Technology/Swarm_vs._space_radiation_the_first_10_years)
+- [AMSAT news, April 2024 (Fox satellite resets)](https://www.amsat.org/2024/04/)
+- [PicSat: short life and abrupt death of a 3U CubeSat](https://arxiv.org/pdf/1901.02677)
+- [LightCube demodulation and telemetry analysis](https://arxiv.org/pdf/2309.08595)
+- [The Space Review: CubeSat failure statistics](https://thespacereview.com/article/3047/1)
+
+## Glossary
+
+- **Telemetry:** status data a satellite sends about itself.
+- **Frame:** one received message.
+- **Live record / stored record:** a value sent at the moment it was measured, or one saved on board and sent later.
+- **Decoder:** a description of which bytes in a frame mean what.
+- **Eclipse:** the part of an orbit spent in Earth's shadow.
+- **Orbit record (TLE):** a short public data set that describes a satellite's orbit at one point in time.
+- **Uptime:** the time since the onboard computer last started.
+- **Reboot:** a restart of the onboard computer. The satellite usually keeps working afterwards.
+- **South Atlantic Anomaly:** a region over South America and the South Atlantic where radiation in low orbit is stronger than elsewhere.
+- **IGRF:** the standard international model of Earth's magnetic field.
+- **Amateur frequencies:** radio bands reserved for non-commercial use, which many student and research satellites use.
+- **IARU:** the International Amateur Radio Union, which coordinates satellite use of those frequencies.
+- **SatNOGS:** an open, volunteer-run network of ground stations and its public database of received frames.
+- **gr-satellites:** an open-source collection of satellite decoders, separate from SatNOGS.
+- **Kaitai Struct:** a file format for describing binary data layouts. SatNOGS decoders are written in it.

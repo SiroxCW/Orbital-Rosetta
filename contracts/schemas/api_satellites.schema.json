@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Answer of GET /api/satellites",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generated_utc", "satellites"],
+  "properties": {
+    "generated_utc": { "$ref": "#/$defs/utc" },
+    "satellites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "norad",
+          "name",
+          "state",
+          "message_count",
+          "first_message_utc",
+          "last_message_utc",
+          "tle",
+          "result"
+        ],
+        "properties": {
+          "norad": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "state": { "enum": ["not_checked", "running", "ready", "not_decodable", "decoded", "failed"] },
+          "message_count": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }] },
+          "first_message_utc": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/utc" }] },
+          "last_message_utc": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/utc" }] },
+          "tle": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/tle" }] },
+          "result": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["source", "generated", "field_count"],
+                "properties": {
+                  "source": { "enum": ["pipeline"] },
+                  "generated": { "$ref": "#/$defs/utc" },
+                  "field_count": { "type": "integer", "minimum": 0 }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "utc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "tle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch_utc", "line1", "line2"],
+      "properties": {
+        "epoch_utc": { "$ref": "#/$defs/utc" },
+        "line1": { "type": "string", "pattern": "^1 .{67}$" },
+        "line2": { "type": "string", "pattern": "^2 .{67}$" }
+      }
+    }
+  }
+}
