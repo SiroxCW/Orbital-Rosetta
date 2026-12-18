@@ -124,10 +124,23 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
   );
 }
 
+export function matchingSatellites(satellites: Satellite[], query: string) {
+  const term = query.trim().toLowerCase().replace(/^norad\s+/, "");
+  return satellites.filter(({ name, norad }) =>
+    name.toLowerCase().includes(term) || String(norad).includes(term)
+  );
+}
+
 export function StartPage() {
   const { list, error, reload } = useSatellites();
-  const [selected, select] = useState<number>();
+  const [selected, setSelected] = useState<number>();
+  const [query, setQuery] = useState("");
   const satellites = list?.satellites ?? [];
+  const matches = satellites.length > 1 ? matchingSatellites(satellites, query) : satellites;
+  function select(norad: number) {
+    setSelected(norad);
+    setQuery("");
+  }
   const current = satellites.find((satellite) => satellite.norad === selected) ?? satellites[0];
   const decoded = list
     ? satellites.filter((satellite) => satellite.state === "decoded" && !isManual(satellite)).length
@@ -135,8 +148,8 @@ export function StartPage() {
   const source = "SatNOGS · 15 December 2026";
   return (
     <>
-      <PageHeader title="Satellites" subtitle="Select a satellite to decode its messages or view its data." />
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <PageHeader title="Satellites" subtitle="Choose a satellite to explore its orbit, decode messages or inspect results." />
+      <div className="mb-6 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 [&>div]:rounded-none [&>div]:border-0 max-sm:[&>div]:p-3">
         <Stat value={formatCount(1764)} label="Sending messages" note={source} />
         <Stat value={formatCount(210)} label="Already readable" note={source} />
         <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />
@@ -147,20 +160,40 @@ export function StartPage() {
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-      <div className={current ? "grid items-start gap-4 md:grid-cols-2 lg:grid-cols-[1fr_1.3fr_1fr]" : ""}>
-        <div className="min-w-0 md:row-span-2">
-          <Panel title="Shortlist">
+      <div className={current ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]" : ""}>
+        <div className="min-w-0 space-y-4">
+          <Panel title="Shortlist" aside={list && (
+            <span role="status" className="text-sm tabular-nums text-muted">
+              {query && `${formatCount(matches.length)} of `}{formatCount(satellites.length)}
+            </span>
+          )}>
             {!list && !error && <p role="status" className="text-sm text-muted">Loading shortlist…</p>}
             {!current && (list || error) && (
               <EmptyState>{error ? "The shortlist is unavailable." : "No satellites are on the shortlist."}</EmptyState>
             )}
-            <ul className="space-y-2">
-              {satellites.map((satellite) => (
+            {satellites.length > 1 && (
+              <input
+                type="search"
+                aria-label="Find a satellite by name or NORAD ID"
+                placeholder="Search by name or NORAD ID"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter" && matches.length) select(matches[0].norad);
+                  if (event.key === "Escape") setQuery("");
+                }}
+                className="mb-3 w-full rounded-md border border-axis bg-page px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline-accent"
+              />
+            )}
+            {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
+            <ul className="max-h-56 divide-y divide-line overflow-y-auto md:max-h-80">
+              {matches.map((satellite) => (
                 <li key={satellite.norad}>
                   <button
                     type="button"
                     aria-pressed={satellite.norad === current?.norad}
-                    className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left text-sm text-ink hover:border-axis hover:bg-raised aria-pressed:border-accent aria-pressed:bg-raised"
+                    className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
                     onClick={() => select(satellite.norad)}
                   >
                     <span className="wrap-anywhere">
@@ -176,22 +209,18 @@ export function StartPage() {
               ))}
             </ul>
           </Panel>
+          {current && <SatelliteCard key={current.norad} satellite={current} reload={reload} />}
         </div>
         {current && (
-          <>
-            <div className="min-w-0 max-lg:order-last">
-              <Panel title="Satellite positions">
-                {satellites.some((satellite) => satellite.tle) ? (
-                  <GlobeBoundary>
-                    <Globe satellites={satellites} selected={current.norad} select={select} />
-                  </GlobeBoundary>
-                ) : (
-                  <EmptyState>No orbit records are available for the shortlist.</EmptyState>
-                )}
-              </Panel>
-            </div>
-            <SatelliteCard key={current.norad} satellite={current} reload={reload} />
-          </>
+          <Panel title="Satellite positions">
+            {satellites.some((satellite) => satellite.tle) ? (
+              <GlobeBoundary>
+                <Globe satellites={satellites} selected={current.norad} select={select} />
+              </GlobeBoundary>
+            ) : (
+              <EmptyState>No orbit records are available for the shortlist.</EmptyState>
+            )}
+          </Panel>
         )}
       </div>
     </>

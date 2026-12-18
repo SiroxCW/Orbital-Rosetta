@@ -155,26 +155,28 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   const current = dots.find((dot) => dot.norad === selected);
   return (
     <figure className="text-center">
-      <div className="flex flex-wrap justify-between gap-1 text-xs tabular-nums">
-        <span className="text-accent">{live ? "Now" : "Orbit forecast"}</span>
+      <div className="flex flex-wrap justify-between gap-1 text-sm tabular-nums">
+        <span className="text-accent-strong">{live ? "Now" : "Orbit forecast"}</span>
         <time dateTime={time.toISOString()}>{formatUtc(time.toISOString().slice(0, 19) + "Z")}</time>
       </div>
-      <div className="mx-auto aspect-square max-w-md cursor-grab rounded-full bg-radial from-accent/30 via-accent/15 to-transparent to-70% active:cursor-grabbing">
+      <div className="mx-auto aspect-square w-full max-w-[min(48vh,28rem)] cursor-grab active:cursor-grabbing">
         <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
           <Scene dots={dots} selected={selected} select={select} center={center} track={track} />
         </Canvas>
       </div>
-      <figcaption className="space-y-1 text-sm text-muted">
+      <figcaption className="space-y-3 text-sm text-muted">
         <p className="font-semibold text-ink wrap-anywhere">{satellite?.name}</p>
-        <p className="tabular-nums">
-          {current
-            ? `${formatValue(degreesLat(current.latitude))}° lat · ${formatValue(degreesLong(current.longitude))}° lon · ${formatCount(Math.round(current.height))} km`
-            : "No orbit position available for this satellite."}
-        </p>
-        <p className="text-xs">Estimated from orbit records. Drag to rotate or select a dot.</p>
+        {current ? (
+          <dl className="grid grid-cols-3 divide-x divide-line border-y border-line py-3 tabular-nums">
+            <div><dt>Latitude</dt><dd className="text-ink">{formatValue(degreesLat(current.latitude))}°</dd></div>
+            <div><dt>Longitude</dt><dd className="text-ink">{formatValue(degreesLong(current.longitude))}°</dd></div>
+            <div><dt>Altitude</dt><dd className="text-ink">{formatCount(Math.round(current.height))} km</dd></div>
+          </dl>
+        ) : <p>No orbit position available for this satellite.</p>}
+        <p>Estimated from orbit records. Drag to rotate or select a dot.</p>
         <label className="mt-3 block">
           <span className="flex justify-between text-xs">
-            <span>Predicted path</span>
+            <span>Forecast · +{Math.floor(minutes)} min {(minutes % 1) * 60} s</span>
             <span>+{FORECAST_MINUTES} min</span>
           </span>
           <input type="range" min={0} max={FORECAST_MINUTES} step={0.25} value={minutes}
@@ -189,8 +191,8 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
           <Button onClick={() => {
             if (minutes >= FORECAST_MINUTES) setMinutes(0);
             setPlaying(!playing);
-          }}>{playing ? "Pause" : "Play"}</Button>
-          <Button disabled={live} onClick={() => { setPlaying(false); setMinutes(0); }}>Now</Button>
+          }}>{playing ? "Pause" : minutes === FORECAST_MINUTES ? "Replay" : "Play forecast"}</Button>
+          <Button disabled={live} onClick={() => { setPlaying(false); setMinutes(0); }}>Back to now</Button>
           <Button disabled={!current} onClick={() => setCenter(center + 1)}>Recenter</Button>
         </div>
       </figcaption>

@@ -41,7 +41,7 @@ const vite = await createServer({
   }],
 });
 after(() => vite.close());
-const { StartPage } = await vite.ssrLoadModule("/src/start/StartPage.tsx");
+const { StartPage, matchingSatellites } = await vite.ssrLoadModule("/src/start/StartPage.tsx");
 const { fixture } = await vite.ssrLoadModule("\0fixtures");
 const [decoded, unchecked] = example.satellites;
 
@@ -64,6 +64,17 @@ test("header and counters credit SatNOGS and count only decoded shortlist rows",
   assert.match(html, /aria-pressed="false"/);
   assert.doesNotMatch(html, /neutral-\d+|bg-white/);
   assert.equal(fixture.selected, decoded.norad);
+});
+
+test("shortlist search handles names, NORAD IDs and no matches without changing the list", () => {
+  const rows = example.satellites;
+  assert.deepEqual(matchingSatellites(rows, `  ${decoded.name.toUpperCase()}  `), [decoded, unchecked]);
+  assert.deepEqual(matchingSatellites(rows, unchecked.name.toLowerCase()), [unchecked]);
+  assert.deepEqual(matchingSatellites(rows, `NORAD ${unchecked.norad}`), [unchecked]);
+  assert.deepEqual(matchingSatellites(rows, "not-in-the-list"), []);
+  assert.deepEqual(matchingSatellites(rows, " "), [decoded, unchecked]);
+  assert.match(page(), /Find a satellite by name or NORAD ID/);
+  assert.doesNotMatch(page({ list: { ...example, satellites: [unchecked] } }), /type="search"/);
 });
 
 test("decoded card links to detail and shows formatted result provenance", () => {
