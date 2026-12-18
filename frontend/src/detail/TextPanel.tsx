@@ -31,13 +31,15 @@ export function TextPanel({ norad, what, title, note, exists, version, followEnd
   }, [followEnd, text.value]);
 
   return (
-    <Panel title={title} note={note}>
+    <Panel id={what} title={title} note={note}>
       {!exists && <EmptyState>There is no such text for this satellite.</EmptyState>}
       {text.error !== null && <ErrorNote>{text.error}</ErrorNote>}
       {text.value !== null && (
         <pre
           ref={box}
-          className="max-h-[32rem] overflow-auto rounded-md bg-page p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+          tabIndex={0}
+          aria-label={title}
+          className="max-h-[32rem] overflow-auto rounded-md bg-page p-4 font-mono text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap"
         >
           {text.value}
         </pre>

@@ -12,9 +12,9 @@ interface PageHeaderProps {
 export function PageHeader({ title, subtitle, aside }: PageHeaderProps) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {subtitle !== undefined && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+      <div className="min-w-0 wrap-anywhere">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+        {subtitle !== undefined && <p className="mt-2 max-w-prose text-base leading-relaxed text-muted">{subtitle}</p>}
       </div>
       {aside !== undefined && <div className="flex items-center gap-3">{aside}</div>}
     </div>

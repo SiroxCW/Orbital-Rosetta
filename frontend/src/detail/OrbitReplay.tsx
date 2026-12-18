@@ -208,17 +208,23 @@ function Replay({ table }: { table: OrbitTable }) {
           aspect={2}
         />
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-4">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button disabled={index === 0} onClick={() => { setPlaying(false); setChosen(index - 1); }}>
+          Previous
+        </Button>
         {playing ? (
           <Button onClick={() => setPlaying(false)}>Pause</Button>
         ) : (
-          <Button variant="primary" onClick={play}>
-            Play
+          <Button variant="primary" onClick={play} disabled={last === 0}>
+            {index === last ? "Replay" : "Play"}
           </Button>
         )}
+        <Button disabled={index === last} onClick={() => { setPlaying(false); setChosen(index + 1); }}>
+          Next
+        </Button>
         <input
           type="range"
-          className="min-w-48 flex-1 accent-accent"
+          className="order-last h-8 w-full accent-accent lg:order-none lg:min-w-48 lg:flex-1"
           min={0}
           max={last}
           value={index}
@@ -226,10 +232,10 @@ function Replay({ table }: { table: OrbitTable }) {
             setPlaying(false);
             setChosen(Number(event.target.value));
           }}
-          aria-label="Moment"
+          aria-label="Message received at"
           aria-valuetext={formatUtc(track.timeText[index])}
         />
-        <span className="w-44 text-right font-mono text-sm">{formatUtc(track.timeText[index])}</span>
+        <span className="font-mono text-sm sm:ml-auto">{formatUtc(track.timeText[index])}</span>
       </div>
       <p className="mt-3 text-sm">
         Message {formatCount(index + 1)} of {formatCount(track.count)} (row {formatCount(track.row[index])}):{" "}

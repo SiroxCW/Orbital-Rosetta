@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 
 import type { Status } from "../shared/api";
@@ -30,7 +31,40 @@ export function DetailPage() {
   if (norad === undefined || !/^[0-9]+$/.test(norad)) {
     return <NotFoundPage />;
   }
-  return <SatelliteDetail norad={Number(norad)} />;
+  return <SatelliteDetail key={norad} norad={Number(norad)} />;
+}
+
+export function DetailNavigation({ detail, nothing }: { detail: Detail; nothing: boolean }) {
+  const { has, fields } = detail;
+  const sections = [
+    { id: "content", label: "Overview", show: true },
+    { id: "fields", label: "Fields", show: !nothing },
+    { id: "values", label: "Decoded values", show: !nothing && has.decoded && fields !== null },
+    { id: "orbit", label: "Orbit replay", show: has.orbit },
+    { id: "report", label: "Report", show: has.report },
+    { id: "log", label: "Agent log", show: has.log },
+    { id: "decoder", label: "Decoder", show: has.decoder },
+  ].filter((section) => section.show);
+
+  // The browser can reach a shared fragment before the API has supplied its panel.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
+  }, []);
+
+  if (sections.length === 1) return null;
+  return (
+    <nav aria-label="Satellite sections" className="sticky top-0 z-20 flex items-center gap-4 border-y border-line bg-page text-sm">
+      {detail.satellite.result?.source === "reference" && <ManualTestBadge />}
+      <div className="flex gap-5 overflow-x-auto">
+        {sections.map(({ id, label }) => (
+          <a key={id} href={`#${id}`} className="py-3 font-medium whitespace-nowrap text-ink hover:text-accent-strong focus-visible:-outline-offset-2">
+            {label}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
 }
 
 function SatelliteDetail({ norad }: { norad: number }) {
@@ -68,6 +102,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
           </div>
         }
       />
+      <DetailNavigation detail={detail} nothing={nothing} />
       {error !== null && <ErrorNote>{error}</ErrorNote>}
       {status.state === "not_decodable" ? (
         <NothingToDecode norad={norad} status={status} hasMessages={has.frames} />
@@ -102,7 +137,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
       )}
 
       {!nothing && (
-        <Panel title="Fields" note={<FieldsNote detail={detail} />}>
+        <Panel id="fields" title="Fields" note={<FieldsNote detail={detail} />}>
           {detail.fields_problem !== null && <ErrorNote>{detail.fields_problem}</ErrorNote>}
           {fields === null && detail.fields_problem === null && (
             <EmptyState>No run has written fields for this satellite.</EmptyState>
@@ -155,6 +190,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
 
       {(has.decoder || !sparse) && (
         <Panel
+          id="decoder"
           title="Decoder"
           note="A Kaitai Struct file, the format SatNOGS uses for decoders. The report says whether it was tested on all messages."
         >
@@ -205,42 +241,45 @@ function DataViews({ norad, detail, orbitOnly }: DataViewsProps) {
   ]);
   const values = wantsDecoded && fields !== null ? decoded.value : null;
   if (orbitOnly) {
-    return orbit.error !== null ? (
-      <ErrorNote>{orbit.error}</ErrorNote>
-    ) : has.orbit ? (
-      <OrbitReplay table={orbit.value} missing={null} />
+    return has.orbit ? (
+      <div id="orbit">
+        {orbit.error !== null ? <ErrorNote>{orbit.error}</ErrorNote> : <OrbitReplay table={orbit.value} missing={null} />}
+      </div>
     ) : null;
   }
   return (
     <>
-      {!wantsDecoded ? (
-        <Panel title="Decoded values">
-          <EmptyState>There are no decoded values for this satellite.</EmptyState>
-        </Panel>
-      ) : decoded.error !== null ? (
-        <ErrorNote>{decoded.error}</ErrorNote>
-      ) : values === null || fields === null ? (
-        <p className="text-sm text-muted">Loading the decoded values.</p>
-      ) : (
-        <>
-          <DecodeReveal norad={norad} fields={fields.fields} table={values} />
-          <SumEvidence fields={fields.fields} table={values} />
-          <SunlightEvidence fields={fields.fields} table={values} />
-          <Timeline fields={fields.fields} table={values} />
-        </>
-      )}
-
-      {orbit.error !== null ? (
-        <ErrorNote>{orbit.error}</ErrorNote>
-      ) : (
-        <>
-          <OrbitReplay
-            table={orbit.value}
-            missing={has.orbit ? null : "The positions of this satellite have not been calculated yet."}
-          />
-          <MagneticMap orbit={orbit.value} fields={fields?.fields ?? null} decoded={values} />
-        </>
-      )}
+      <div id="values" className="space-y-6">
+        {!wantsDecoded ? (
+          <Panel title="Decoded values">
+            <EmptyState>There are no decoded values for this satellite.</EmptyState>
+          </Panel>
+        ) : decoded.error !== null ? (
+          <ErrorNote>{decoded.error}</ErrorNote>
+        ) : values === null || fields === null ? (
+          <p className="text-sm text-muted">Loading the decoded values.</p>
+        ) : (
+          <>
+            <DecodeReveal norad={norad} fields={fields.fields} table={values} />
+            <SumEvidence fields={fields.fields} table={values} />
+            <SunlightEvidence fields={fields.fields} table={values} />
+            <Timeline fields={fields.fields} table={values} />
+          </>
+        )}
+      </div>
+      <div id="orbit" className="space-y-6">
+        {orbit.error !== null ? (
+          <ErrorNote>{orbit.error}</ErrorNote>
+        ) : (
+          <>
+            <OrbitReplay
+              table={orbit.value}
+              missing={has.orbit ? null : "The positions of this satellite have not been calculated yet."}
+            />
+            <MagneticMap orbit={orbit.value} fields={fields?.fields ?? null} decoded={values} />
+          </>
+        )}
+      </div>
     </>
   );
 }

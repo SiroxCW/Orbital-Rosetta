@@ -45,6 +45,8 @@
   html {
     /* Scroll bars and form controls of the browser follow the dark look. */
     color-scheme: dark;
+    scroll-padding-top: 4.5rem;
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -56,5 +58,51 @@
   :focus-visible {
     outline: 2px solid var(--color-accent-strong);
     outline-offset: 2px;
+  }
+
+  button:enabled, summary, select, input[type="range"]:enabled {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+
+    button, a, select, tr {
+      transition: background-color 140ms, color 140ms, border-color 140ms;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button, a, select, tr {
+      transition: none;
+    }
+  }
+}
+
+/* On narrow screens keep each field's evidence next to its confidence. */
+#fields td {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+@media (width < 64rem) {
+  #fields thead {
+    @apply sr-only;
+  }
+
+  #fields table, #fields tbody, #fields tr, #fields td {
+    display: block;
+  }
+
+  #fields tr {
+    border-top: 1px solid var(--color-line);
+    padding-block: 0.875rem;
+  }
+
+  #fields td {
+    border: none;
+    padding: 0.125rem 0;
   }
 }
