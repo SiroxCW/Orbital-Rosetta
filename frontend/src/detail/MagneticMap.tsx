@@ -50,6 +50,17 @@ function measuredPoints(decoded: Table, column: string): Point[] {
   return points;
 }
 
+/** Records with this value that were stored on board and sent later. */
+function storedCount(decoded: Table, column: string): number {
+  let count = 0;
+  for (let row = 0; row < decoded.row_count; row += 1) {
+    if (numberAt(decoded, column, row) !== null && !isLive(decoded, row) && !isDuplicate(decoded, row)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /**
  * The two ends of the colour scale. For a measured value the lowest and the
  * highest 2 % are cut off, so that a few wild readings do not flatten the
@@ -120,9 +131,11 @@ interface ValueMapProps {
   control?: ReactNode;
   /** How many decimals the values are written with. Default 2. */
   digits?: number;
+  /** Why there is nothing to draw, when the usual reason does not say enough. */
+  emptyReason?: string;
 }
 
-function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 }: ValueMapProps) {
+function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2, emptyReason }: ValueMapProps) {
   const chart = useMemo(() => {
     if (points.length === 0) {
       return null;
@@ -137,7 +150,7 @@ function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 
         {control}
       </div>
       {chart === null ? (
-        <EmptyState>No message has this value together with a usable position.</EmptyState>
+        <EmptyState>{emptyReason ?? "No message has this value together with a usable position."}</EmptyState>
       ) : (
         <>
           <div className="my-2 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -181,6 +194,7 @@ function MeasuredMap({ fields, decoded }: { fields: Field[]; decoded: Table }) {
   const column = columns.some((candidate) => candidate.column === picked) ? picked : start;
   const info = columns.find((candidate) => candidate.column === column);
   const points = useMemo(() => (column === null ? [] : measuredPoints(decoded, column)), [decoded, column]);
+  const stored = useMemo(() => (column === null ? 0 : storedCount(decoded, column)), [decoded, column]);
   if (column === null || info === undefined) {
     return <EmptyState>This result has no decoded values.</EmptyState>;
   }
@@ -191,6 +205,11 @@ function MeasuredMap({ fields, decoded }: { fields: Field[]; decoded: Table }) {
       ramp={RAMPS.second}
       unit={info.field.unit === "none" ? "" : info.field.unit}
       cut
+      emptyReason={
+        stored === 0
+          ? undefined
+          : `${formatAmount(stored, "record")} with this value were stored on board and sent later. They were measured at another place than where they were received, and that place is not calculated. No other record has this value together with a usable position.`
+      }
       control={
         <Select
           label="Value"

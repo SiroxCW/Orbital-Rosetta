@@ -10,7 +10,18 @@ import { Choice } from "../shared/Select";
 import type { Field, Table } from "./api";
 import { LightLegend, LIGHTS } from "./Lights";
 import type { LightKey } from "./Lights";
-import { illumination, isDuplicate, isLive, numberAt, timeIsBad, timeIsChecked, valueColumns, valueTime } from "./records";
+import {
+  bulkRange,
+  illumination,
+  isDuplicate,
+  isLive,
+  isWithin,
+  numberAt,
+  timeIsBad,
+  timeIsChecked,
+  valueColumns,
+  valueTime,
+} from "./records";
 import type { ValueColumn } from "./records";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,6 +43,10 @@ interface Series {
   bad: number;
   duplicates: number;
   newest: number;
+  /** The range of values that is drawn. A few far-off values are left out of it. */
+  range: [number, number] | null;
+  /** Values outside that range. */
+  outside: number;
 }
 
 function series(table: Table, column: string): Series {
@@ -41,7 +56,10 @@ function series(table: Table, column: string): Series {
     bad: 0,
     duplicates: 0,
     newest: 0,
+    range: null,
+    outside: 0,
   };
+  const values: number[] = [];
   for (let row = 0; row < table.row_count; row += 1) {
     const value = numberAt(table, column, row);
     if (value === null) {
@@ -58,9 +76,13 @@ function series(table: Table, column: string): Series {
     const time = utcMillis(valueTime(table, row));
     const known = isLive(table, row) && timeIsChecked(table, row) ? illumination(table, row) : null;
     result.points[known ?? "unknown"].push([time, value]);
+    values.push(value);
     result.count += 1;
     result.newest = Math.max(result.newest, time);
   }
+  const range = bulkRange(values);
+  result.range = range;
+  result.outside = range === null ? 0 : values.filter((value) => !isWithin(value, range)).length;
   return result;
 }
 
@@ -101,7 +123,7 @@ function option(data: Series, from: number | null): EChartsOption {
       max: (extent: { min: number; max: number }) => extent.max + (extent.max - (from ?? extent.min)) * 0.02,
       ...axisLook(),
     },
-    yAxis: { type: "value", scale: true, ...axisLook() },
+    yAxis: { type: "value", min: data.range?.[0], max: data.range?.[1], ...axisLook() },
     series: LIGHTS.map((light) => ({
       type: "scatter" as const,
       name: light.name,
@@ -124,6 +146,7 @@ function FieldChart({ table, info, days }: { table: Table; info: ValueColumn; da
         {formatAmount(data.count, "value")}
         {data.bad > 0 && `, ${formatAmount(data.bad, "value")} left out for a wrong receive time`}
         {data.duplicates > 0 && `, ${formatAmount(data.duplicates, "duplicate")} left out`}
+        {data.outside > 0 && `, ${formatAmount(data.outside, "value")} far outside the drawn range`}
       </p>
       {data.count === 0 ? (
         <EmptyState>No value of this field has a usable time.</EmptyState>
