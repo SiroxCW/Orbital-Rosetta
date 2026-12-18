@@ -14,16 +14,17 @@ import httpx2
 import pytest
 
 from backend.pipeline import grok, providers
-from backend.pipeline.claude import EFFORT, MAX_TOKENS, ClaudeSender
+from backend.pipeline.claude import MAX_TOKENS, ClaudeSender
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.grok import GrokSender
-from backend.pipeline.model import MAX_REQUESTS_PER_RUN, ProviderModel, Reply, json_object
+from backend.pipeline.model import MAX_REQUESTS_PER_RUN, ProviderModel, Reply, json_object, model_note
 from backend.pipeline.providers import model_from_config, read_settings
 from backend.pipeline.run import MODEL_INSTRUCTIONS, run
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, EXAMPLES
 
 REQUEST = httpx2.Request("POST", "https://claude.invalid/v1/messages")
 ACCESS_OK = '{"access": "ok"}'
+OK_REPLY = Reply(ACCESS_OK, None)
 SAYS_READY = '{"verdict": "ready", "cause": "none", "reason": "Structured."}'
 
 
@@ -34,12 +35,30 @@ def write_config(folder: Path, entries: dict[str, Any]) -> Path:
 
 
 def claude_message(text: str, stop_reason: str = "end_turn") -> SimpleNamespace:
-    """What `messages.create` of the SDK returns, as far as the pipeline reads it."""
+    """The final message of a stream of the SDK, as far as the pipeline reads it."""
     return SimpleNamespace(
         content=[SimpleNamespace(type="thinking", thinking="..."), SimpleNamespace(type="text", text=text)],
         stop_reason=stop_reason,
         usage=SimpleNamespace(input_tokens=120, output_tokens=30),
     )
+
+
+class FakeStream:
+    """Stands in for the stream of the SDK: a `with` block that gives the final message, or raises."""
+
+    def __init__(self, result: Any) -> None:
+        self.result = result
+
+    def __enter__(self) -> "FakeStream":
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self
+
+    def __exit__(self, *error: object) -> None:
+        return None
+
+    def get_final_message(self) -> SimpleNamespace:
+        return self.result
 
 
 class FakeClaudeClient:
@@ -48,18 +67,16 @@ class FakeClaudeClient:
     def __init__(self, results: list[Any]) -> None:
         self.results = list(results)
         self.requests: list[dict[str, Any]] = []
-        self.messages = SimpleNamespace(create=self.create)
+        self.messages = SimpleNamespace(stream=self.stream)
 
-    def create(self, **request: Any) -> SimpleNamespace:
+    def stream(self, **request: Any) -> FakeStream:
         self.requests.append(request)
-        result = self.results.pop(0)
-        if isinstance(result, Exception):
-            raise result
-        return result
+        return FakeStream(self.results.pop(0))
 
 
-def claude_model(client: FakeClaudeClient) -> ProviderModel:
-    return ProviderModel("claude", "claude-test-model", ClaudeSender(client, "claude-test-model"))
+def claude_model(client: FakeClaudeClient, effort: str | None = None) -> ProviderModel:
+    send = ClaudeSender(client, "claude-test-model", effort)
+    return ProviderModel("claude", "claude-test-model", effort or providers.NO_CLAUDE_EFFORT, send)
 
 
 # --- config.json -------------------------------------------------------------
@@ -74,6 +91,27 @@ def test_provider_claude_uses_the_claude_entries(tmp_path: Path) -> None:
     entries = {"provider": "claude", "grok": "grok-key", "grok_model": "g", "claude": "claude-key", "claude_model": "c"}
     settings = read_settings(write_config(tmp_path, entries))
     assert (settings.provider, settings.key, settings.model_name) == ("claude", "claude-key", "c")
+    assert settings.claude_effort is None
+
+
+def test_claude_effort_is_read_when_it_is_set(tmp_path: Path) -> None:
+    entries = {"provider": "claude", "claude": "claude-key", "claude_model": "c", "claude_effort": "xhigh"}
+    assert read_settings(write_config(tmp_path, entries)).claude_effort == "xhigh"
+
+
+@pytest.mark.parametrize("effort", ["very high", "", 3, "adaptive"])
+def test_claude_effort_that_is_no_effort_level_fails_with_one_clear_line(tmp_path: Path, effort: Any) -> None:
+    entries = {"provider": "claude", "claude": "claude-key", "claude_model": "c", "claude_effort": effort}
+    with pytest.raises(PipelineError) as error:
+        read_settings(write_config(tmp_path, entries))
+    assert str(error.value) == (
+        'config.json: "claude_effort" must be one of low, medium, high, xhigh, max, or be left out.'
+    )
+
+
+def test_claude_effort_is_not_looked_at_when_the_provider_is_grok(tmp_path: Path) -> None:
+    entries = {"grok": "grok-key", "grok_model": "g", "claude_effort": "very high"}
+    assert read_settings(write_config(tmp_path, entries)).claude_effort is None
 
 
 @pytest.mark.parametrize(
@@ -131,6 +169,22 @@ def test_model_from_config_builds_the_chosen_provider_without_a_request(
     assert (claude.provider, claude.name, made) == ("claude", "claude-test-model", ["claude-key"])
     grok_model = model_from_config(write_config(tmp_path, {"grok": "grok-key", "grok_model": "grok-test-model"}))
     assert (grok_model.provider, grok_model.name, made) == ("grok", "grok-test-model", ["claude-key"])
+    assert model_note(claude) == (
+        "Model provider: claude. Model: claude-test-model. Effort: not set (the model's default applies)."
+    )
+    assert model_note(grok_model) == "Model provider: grok. Model: grok-test-model. Effort: low (fixed in the pipeline)."
+
+
+def test_claude_effort_from_config_reaches_the_request_and_the_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeClaudeClient([claude_message(ACCESS_OK)])
+    monkeypatch.setattr(providers, "make_client", lambda key: client)
+    entries = {"provider": "claude", "claude": "claude-key", "claude_model": "claude-test-model", "claude_effort": "xhigh"}
+    model = model_from_config(write_config(tmp_path, entries))
+    model.ask("the instructions", "the question")
+    assert client.requests[0]["output_config"] == {"effort": "xhigh"}
+    assert model_note(model) == "Model provider: claude. Model: claude-test-model. Effort: xhigh."
 
 
 # --- the one ask for both providers ------------------------------------------
@@ -152,7 +206,7 @@ def test_both_providers_get_the_same_instructions_and_question(monkeypatch: pyte
     monkeypatch.setattr(
         sender, "_post", lambda body: posted.append(body) or {"choices": [{"message": {"content": ACCESS_OK}}]}
     )
-    for model in (claude_model(client), ProviderModel("grok", "grok-test-model", sender)):
+    for model in (claude_model(client), ProviderModel("grok", "grok-test-model", "test-effort", sender)):
         assert model.ask("the instructions", "the question").data == {"access": "ok"}
     (to_claude,), (to_grok,) = client.requests, posted
     assert to_claude["system"] == to_grok["messages"][0]["content"] == "the instructions"
@@ -160,7 +214,7 @@ def test_both_providers_get_the_same_instructions_and_question(monkeypatch: pyte
 
 
 def test_request_limit_holds_for_every_provider() -> None:
-    model = ProviderModel("claude", "claude-test-model", lambda instructions, question: Reply(ACCESS_OK, None))
+    model = ProviderModel("claude", "claude-test-model", "test-effort", lambda instructions, question: OK_REPLY)
     for _ in range(MAX_REQUESTS_PER_RUN):
         model.ask("instructions", "question")
     with pytest.raises(PipelineError, match="limit of 40 model requests"):
@@ -177,7 +231,7 @@ def test_grok_reply_without_a_text_is_an_error() -> None:
 # --- Claude ------------------------------------------------------------------
 
 
-def test_claude_request_has_the_form_of_the_sdk_and_the_answer_is_read_from_the_text_blocks() -> None:
+def test_without_an_effort_the_claude_request_holds_no_output_config() -> None:
     client = FakeClaudeClient([claude_message(ACCESS_OK)])
     answer = claude_model(client).ask("the instructions", "the question")
     assert client.requests == [
@@ -186,11 +240,23 @@ def test_claude_request_has_the_form_of_the_sdk_and_the_answer_is_read_from_the_
             "max_tokens": MAX_TOKENS,
             "system": "the instructions",
             "messages": [{"role": "user", "content": "the question"}],
-            "output_config": {"effort": EFFORT},
         }
     ]
     assert answer.data == {"access": "ok"}
     assert answer.total_tokens == 150
+
+
+def test_with_an_effort_the_claude_request_sends_it_as_output_config() -> None:
+    client = FakeClaudeClient([claude_message(ACCESS_OK)])
+    claude_model(client, effort="xhigh").ask("the instructions", "the question")
+    (request,) = client.requests
+    assert request["output_config"] == {"effort": "xhigh"}
+    assert set(request) == {"model", "max_tokens", "system", "messages", "output_config"}
+
+
+def test_claude_request_leaves_room_for_thinking_at_high_effort() -> None:
+    # Thinking counts towards max_tokens. Anthropic's effort guide names 64,000 as a starting point.
+    assert MAX_TOKENS >= 64000
 
 
 def test_claude_errors_become_one_line_without_the_text_of_the_sdk() -> None:
@@ -202,6 +268,10 @@ def test_claude_errors_become_one_line_without_the_text_of_the_sdk() -> None:
         (denied, "The Claude API answered with HTTP 401."),
         (unreachable, "The Claude API could not be reached (APIConnectionError)."),
         (anthropic.APITimeoutError(request=REQUEST), "The Claude API could not be reached (APITimeoutError)."),
+        (
+            anthropic.APIError("the stream broke with secret-key-value", REQUEST, body=None),
+            "The Claude API ended the answer with an error (APIError).",
+        ),
     ):
         with pytest.raises(PipelineError) as raised:
             claude_model(FakeClaudeClient([error])).ask("instructions", "question")
@@ -214,17 +284,69 @@ def test_claude_answer_that_was_refused_or_cut_off_is_an_error() -> None:
             claude_model(FakeClaudeClient([claude_message("", stop_reason)])).ask("instructions", "question")
 
 
+def sse(name: str, data: dict[str, Any]) -> str:
+    return f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n"
+
+
+ANSWER_STREAM = "".join(
+    [
+        sse(
+            "message_start",
+            {
+                "message": {
+                    "id": "msg_test",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-test-model",
+                    "content": [],
+                    "stop_reason": None,
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": 120, "output_tokens": 1},
+                }
+            },
+        ),
+        sse("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
+        sse("ping", {}),
+        sse("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": '{"access": '}}),
+        sse("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": '"ok"}'}}),
+        sse("content_block_stop", {"index": 0}),
+        sse("message_delta", {"delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 30}}),
+        sse("message_stop", {}),
+    ]
+)
+
+
+def test_real_sdk_client_streams_the_request_and_sends_the_effort_only_when_set() -> None:
+    # The SDK itself, with a transport that answers in this process instead of the network.
+    bodies: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=ANSWER_STREAM.encode())
+
+    client = anthropic.Anthropic(api_key="test-key", http_client=httpx2.Client(transport=httpx2.MockTransport(answer)))
+    for effort in (None, "xhigh"):
+        reply = ClaudeSender(client, "claude-test-model", effort)("the instructions", "the question")
+        assert reply == Reply(ACCESS_OK, 150)
+    without, with_effort = bodies
+    assert without["stream"] is True and without["max_tokens"] == MAX_TOKENS
+    assert "output_config" not in without
+    assert with_effort["output_config"] == {"effort": "xhigh"}
+
+
 # --- log.md and report.md ----------------------------------------------------
 
 
-def test_log_and_report_of_a_run_name_the_provider_and_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_log_and_report_of_a_run_name_the_provider_the_model_and_the_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shutil.copytree(EXAMPLES / "data", tmp_path / "data")
     monkeypatch.setenv("ROSETTA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("ROSETTA_RESULTS_DIR", str(tmp_path / "results"))
     client = FakeClaudeClient([claude_message(ACCESS_OK), claude_message(SAYS_READY)])
-    code = run(EXAMPLE_NORAD, check_only=False, make_model=lambda: claude_model(client), min_messages=5)
+    code = run(EXAMPLE_NORAD, check_only=False, make_model=lambda: claude_model(client, "xhigh"), min_messages=5)
     results = tmp_path / "results" / str(EXAMPLE_NORAD)
     assert code == 0
     assert all(request["system"] == MODEL_INSTRUCTIONS for request in client.requests)
+    assert all(request["output_config"] == {"effort": "xhigh"} for request in client.requests)
     for name in ("log.md", "report.md"):
-        assert "Model provider: claude. Model: claude-test-model." in (results / name).read_text(encoding="utf-8")
+        text = (results / name).read_text(encoding="utf-8")
+        assert "Model provider: claude. Model: claude-test-model. Effort: xhigh." in text

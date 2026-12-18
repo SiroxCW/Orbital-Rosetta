@@ -18,6 +18,7 @@ class FixedModel:
 
     provider = "test-provider"
     name = "fixed-test-model"
+    effort = "test-effort"
 
     def __init__(self, answers: list[dict[str, Any]]) -> None:
         self.answers = list(answers)
