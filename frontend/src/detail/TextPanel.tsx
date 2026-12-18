@@ -1,0 +1,46 @@
+import { useEffect, useRef } from "react";
+
+import { EmptyState } from "../shared/EmptyState";
+import { ErrorNote } from "../shared/ErrorNote";
+import { Panel } from "../shared/Panel";
+import { getText } from "./api";
+import { useLoaded } from "./hooks";
+
+interface TextPanelProps {
+  norad: number;
+  what: "log" | "report";
+  title: string;
+  note: string;
+  /** Whether the file exists. */
+  exists: boolean;
+  /** The text is loaded again whenever this changes. */
+  version: string;
+  /** Keeps the newest lines in view, for a text that grows at its end. */
+  followEnd?: boolean;
+}
+
+/** report.md or log.md of a run, as the pipeline wrote it. */
+export function TextPanel({ norad, what, title, note, exists, version, followEnd = false }: TextPanelProps) {
+  const text = useLoaded(exists ? (signal) => getText(norad, what, signal) : null, [norad, what, version]);
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (followEnd && box.current !== null) {
+      box.current.scrollTop = box.current.scrollHeight;
+    }
+  }, [followEnd, text.value]);
+
+  return (
+    <Panel title={title} note={note}>
+      {!exists && <EmptyState>The pipeline has not written this text.</EmptyState>}
+      {text.error !== null && <ErrorNote>{text.error}</ErrorNote>}
+      {text.value !== null && (
+        <pre
+          ref={box}
+          className="max-h-[32rem] overflow-auto rounded-md bg-page p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        >
+          {text.value}
+        </pre>
+      )}
+    </Panel>
+  );
+}

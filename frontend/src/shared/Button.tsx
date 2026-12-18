@@ -44,3 +44,18 @@ export function ButtonLink({ children, to, variant = "secondary" }: ButtonLinkPr
     </Link>
   );
 }
+
+interface DownloadLinkProps {
+  children: ReactNode;
+  /** The address of the file. */
+  href: string;
+}
+
+/** Looks like a button and downloads a file. */
+export function DownloadLink({ children, href }: DownloadLinkProps) {
+  return (
+    <a href={href} download className={`${BASE} ${VARIANTS.secondary}`}>
+      {children}
+    </a>
+  );
+}
