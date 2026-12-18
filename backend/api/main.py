@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
+from backend.api import detail
 from backend.api.errors import ApiError
 from backend.api.runs import Runs, start_shortlist_if_needed
 from backend.api.satellites import current_status, on_shortlist, satellites_answer
@@ -67,6 +69,40 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     def start_decode(norad: str) -> JSONResponse:
         return start(norad, "decode")
 
+    # For the detail view only. Not a contract: see detail.py.
+    @router.get("/satellites/{norad}/detail")
+    def satellite_detail(norad: str) -> dict[str, Any]:
+        return detail.detail_answer(settings, runs, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/decoded")
+    def satellite_decoded(norad: str) -> dict[str, Any]:
+        return detail.decoded_answer(settings, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/orbit")
+    def satellite_orbit(norad: str) -> dict[str, Any]:
+        return detail.orbit_answer(settings, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/frames/{row}")
+    def satellite_frame(norad: str, row: str) -> dict[str, Any]:
+        return detail.frame_answer(settings, on_shortlist(settings, norad), row)
+
+    @router.get("/satellites/{norad}/log")
+    def satellite_log(norad: str) -> dict[str, Any]:
+        return detail.text_answer(settings, on_shortlist(settings, norad), "log.md")
+
+    @router.get("/satellites/{norad}/report")
+    def satellite_report(norad: str) -> dict[str, Any]:
+        return detail.text_answer(settings, on_shortlist(settings, norad), "report.md")
+
+    @router.get("/satellites/{norad}/decoder")
+    def satellite_decoder(norad: str) -> FileResponse:
+        number = on_shortlist(settings, norad)
+        return FileResponse(
+            detail.decoder_file(settings, number),
+            media_type="text/plain; charset=utf-8",
+            filename=f"decoder-{number}.ksy",
+        )
+
     # Must stay the last route of this router. Without it an unknown API path
     # would fall through to the frontend and answer with a page.
     @router.api_route("", methods=ALL_METHODS, include_in_schema=False)
@@ -108,6 +144,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.runs = runs
+    # The decoded table of a satellite is several megabytes of repeating text.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.include_router(build_api_router(settings, runs))
 
     @app.exception_handler(ApiError)
