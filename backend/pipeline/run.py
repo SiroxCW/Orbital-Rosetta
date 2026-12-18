@@ -6,6 +6,14 @@ from collections import Counter
 from collections.abc import Callable
 
 from backend.pipeline.errors import PipelineError
+from backend.pipeline.feasibility import (
+    MIN_MESSAGES,
+    NOT_DECODABLE,
+    Verdict,
+    fixed_limit_verdict,
+    measure,
+    model_verdict,
+)
 from backend.pipeline.grok import GrokModel, Model
 from backend.pipeline.inputs import Message, read_messages
 from backend.pipeline.outputs import Log, StatusWriter
@@ -46,18 +54,64 @@ def check_model_access(model: Model, status: StatusWriter, log: Log) -> None:
     log.note(f"Model {model.name} is reachable{tokens}. It has judged nothing yet.")
 
 
-def run_steps(norad: int, check_only: bool, make_model: Callable[[], Model], status: StatusWriter) -> None:
+def check_feasibility(
+    messages: list[Message], model: Model, min_messages: int, status: StatusWriter, log: Log
+) -> Verdict:
+    status.running(2, "Measuring whether the messages are random noise, plain text or structured data.")
+    log.step(2)
+    measured = measure(messages)
+    log.note(
+        f"{measured.messages} messages, {measured.distinct_messages} distinct, "
+        f"{measured.with_radio_header} with an AX.25 radio header, {measured.text_messages} plain text. "
+        f"With a trustworthy receive time: {measured.sunlit} in sunlight, {measured.eclipse} in shadow."
+    )
+    log.note(
+        f"Bytes after the radio header: {measured.body_entropy_bits} bits of entropy per byte (8.0 is random), "
+        f"compression ratio {measured.compression_ratio} (1.0 is random)."
+    )
+    for group in measured.length_groups:
+        log.note(
+            f"Body length {group.body_length} B: {group.messages} messages, {group.distinct} distinct, "
+            f"{group.steady_position_share:.0%} of the byte positions are steady, "
+            f"compression ratio {group.compression_ratio}."
+        )
+    verdict = fixed_limit_verdict(measured, min_messages)
+    if verdict is None:
+        status.running(2, "The Grok model is judging the measurements.")
+        verdict, reason = model_verdict(measured, model, MODEL_INSTRUCTIONS)
+        log.note(f"Reason given by the model: {reason}")
+    log.note(f"Verdict: {verdict.state} (decided by {verdict.decided_by}). {verdict.message}")
+    return verdict
+
+
+def run_steps(
+    norad: int, check_only: bool, make_model: Callable[[], Model], min_messages: int, status: StatusWriter
+) -> None:
     log = Log(norad, "feasibility check" if check_only else "full run")
-    load_data(norad, status, log)
-    check_model_access(make_model(), status, log)
-    raise PipelineError("Step 2 (check feasibility) is not built yet.")
+    messages = load_data(norad, status, log)
+    model = make_model()
+    check_model_access(model, status, log)
+    verdict = check_feasibility(messages, model, min_messages, status, log)
+    if verdict.state == NOT_DECODABLE or check_only:
+        status.finish(verdict.state, verdict.message)
+        return
+    raise PipelineError("Step 3 (sort messages) is not built yet.")
 
 
-def run(norad: int, check_only: bool, make_model: Callable[[], Model] = GrokModel.from_config) -> int:
-    """Runs the pipeline for one satellite and returns the exit code."""
+def run(
+    norad: int,
+    check_only: bool,
+    make_model: Callable[[], Model] = GrokModel.from_config,
+    min_messages: int = MIN_MESSAGES,
+) -> int:
+    """Runs the pipeline for one satellite and returns the exit code.
+
+    `min_messages` is lowered only by tests, so that the small example data
+    can pass through every step.
+    """
     status = StatusWriter(norad)
     try:
-        run_steps(norad, check_only, make_model, status)
+        run_steps(norad, check_only, make_model, min_messages, status)
     except PipelineError as error:
         return fail(status, str(error))
     except Exception as error:
