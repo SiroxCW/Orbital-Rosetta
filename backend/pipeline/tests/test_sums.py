@@ -14,6 +14,7 @@ from backend.pipeline.framing import parse_all
 from backend.pipeline.inputs import Message
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
 from backend.pipeline.physics import match_against_physics
+from backend.pipeline.report import write_report
 from backend.pipeline.sums import sum_findings
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, FixedModel, checked_files, run_contract_check
 
@@ -129,7 +130,7 @@ def test_column_names_are_plain_and_never_used_twice() -> None:
 def run_physics(results: Path, model: FixedModel) -> tuple[FieldsFile, list]:
     fields = FieldsFile(EXAMPLE_NORAD, "Test-Sat", ["made for a test"])
     log = Log(EXAMPLE_NORAD, "test")
-    columns = match_against_physics([battery_type()], model, "instructions", fields, StatusWriter(EXAMPLE_NORAD), log)
+    columns, _ = match_against_physics([battery_type()], model, "instructions", fields, StatusWriter(EXAMPLE_NORAD), log)
     return fields, columns
 
 
@@ -182,3 +183,36 @@ def test_every_column_named_in_fields_exists_in_decoded_with_the_formula_applied
     first = dict(zip(header, lines[1].split(",")))
     cells = int(first["battery_cell_1_voltage_mv"]) + int(first["battery_cell_2_voltage_mv"])
     assert float(first["battery_pack_voltage_v"]) == pytest.approx(cells / 1000)
+
+
+def test_report_names_every_field_and_what_stayed_unknown(results: Path) -> None:
+    fields, _ = run_physics(results, FixedModel([NAMED]))
+    message_type = battery_type()
+    write_report(
+        results / "report.md",
+        "Test-Sat",
+        EXAMPLE_NORAD,
+        ["made for a test"],
+        ["Values that add up: 1 findings in 1 types of message."],
+        [message_type],
+        ["len9"] * len(message_type.members),
+        fields.fields,
+    )
+    report = (results / "report.md").read_text(encoding="utf-8")
+    assert all(field["name"] in report and field["evidence"] in report for field in fields.fields)
+    assert "Type len9: 3 of 9 payload bytes have no identified field" in report
+    assert "Only the satellite's team can confirm them" in report
+    assert "CC BY-SA 4.0" in report
+    assert "no decoder was tested" in report
+
+
+def test_time_limit_stops_the_tests_and_says_which_were_not_run(results: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ROSETTA_PIPELINE_MINUTES", "0")
+    fields = FieldsFile(EXAMPLE_NORAD, "Test-Sat", [])
+    log = Log(EXAMPLE_NORAD, "test")
+    columns, notes = match_against_physics(
+        [battery_type()], FixedModel([]), "instructions", fields, StatusWriter(EXAMPLE_NORAD), log
+    )
+    assert columns == [] and fields.fields == []
+    assert all(note.startswith("Not run, the time limit of 0 minutes was reached") for note in notes)
+    assert len(notes) == 3

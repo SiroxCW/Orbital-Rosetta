@@ -166,6 +166,7 @@ def test_full_run_on_the_example_writes_files_that_keep_the_contract(folder: Pat
     files = checked_files(done)
     assert (files["status.json"], files["fields.json"], files["decoded.csv"]) == ("ok", "ok", "ok")
     assert json.loads((results / "fields.json").read_text(encoding="utf-8"))["satellite"] == "Example-Sat"
+    assert "# Decoding report: Example-Sat (99999)" in (results / "report.md").read_text(encoding="utf-8")
 
 
 def test_decoded_rows_copy_the_orbit_context_and_link_by_row(folder: Path) -> None:
