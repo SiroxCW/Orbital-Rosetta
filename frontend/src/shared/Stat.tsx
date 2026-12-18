@@ -13,7 +13,7 @@ interface StatProps {
 export function Stat({ value, label, note }: StatProps) {
   return (
     <div className="rounded-lg border border-line bg-surface p-5">
-      <p className="text-3xl font-semibold tracking-tight">{value}</p>
+      <p className="text-2xl font-medium tabular-nums">{value}</p>
       <p className="mt-1 text-sm text-ink">{label}</p>
       {note !== undefined && <p className="mt-1 text-xs text-muted">{note}</p>}
     </div>

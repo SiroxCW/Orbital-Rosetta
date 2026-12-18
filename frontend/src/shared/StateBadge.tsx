@@ -8,13 +8,13 @@ interface Look {
 }
 
 const LOOKS: Record<State, Look> = {
-  not_checked: { label: "Not checked", icon: "○", colour: "text-muted border-axis" },
-  running: { label: "Running", icon: "", colour: "text-accent-strong border-accent" },
-  ready: { label: "Ready to decode", icon: "●", colour: "text-ink border-axis" },
+  not_checked: { label: "Not checked", icon: "○", colour: "text-muted" },
+  running: { label: "Running", icon: "", colour: "text-accent" },
+  ready: { label: "Ready to decode", icon: "●", colour: "text-ink" },
   // A result of the check, not a failure: it gets no warning colour.
-  not_decodable: { label: "Nothing to decode", icon: "∅", colour: "text-ink border-axis" },
-  decoded: { label: "Decoded", icon: "✓", colour: "text-good border-good" },
-  failed: { label: "Failed", icon: "✕", colour: "text-critical border-critical" },
+  not_decodable: { label: "Nothing to decode", icon: "∅", colour: "text-muted" },
+  decoded: { label: "Decoded", icon: "✓", colour: "text-good" },
+  failed: { label: "Failed", icon: "✕", colour: "text-critical" },
 };
 
 /** The words the app uses for the six states. */
@@ -27,7 +27,7 @@ export function StateBadge({ state }: { state: State }) {
   const look = LOOKS[state];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${look.colour}`}
+      className={`inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap ${look.colour}`}
     >
       {state === "running" ? <Spinner /> : <span aria-hidden="true">{look.icon}</span>}
       {look.label}
@@ -41,7 +41,7 @@ export function StateBadge({ state }: { state: State }) {
  */
 export function ManualTestBadge() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-warning px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-warning">
+    <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-warning">
       <span aria-hidden="true">▲</span>
       Manual test
     </span>

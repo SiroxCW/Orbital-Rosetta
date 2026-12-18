@@ -8,8 +8,7 @@ const BASE =
   "transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
 const VARIANTS: Record<Variant, string> = {
-  // Dark text on the accent: white on it would be too faint to read.
-  primary: "bg-accent text-page hover:bg-accent-strong disabled:hover:bg-accent",
+  primary: "bg-ink text-page hover:bg-ink/85 disabled:hover:bg-ink",
   secondary: "border border-axis text-ink hover:bg-raised disabled:hover:bg-transparent",
 };
 

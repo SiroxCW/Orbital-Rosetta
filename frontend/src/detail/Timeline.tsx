@@ -190,8 +190,8 @@ function Readings({ table, columns, rows, extra, inspect }: {
                 <td className="text-left text-muted">{valueTime(table, row).replace("T", " ").replace(/Z$/, "")}</td>
                 <td>
                   {inspect && numberAt(table, "frame_row", row) !== null ? (
-                    <button className="text-orchid hover:underline" onClick={() => inspect(Number(table.columns.frame_row[row]))}>
-                      {table.columns.frame_row[row]} · Bits →
+                    <button className="underline decoration-axis underline-offset-4 hover:decoration-ink" onClick={() => inspect(Number(table.columns.frame_row[row]))}>
+                      {table.columns.frame_row[row]} · Bits
                     </button>
                   ) : table.columns.frame_row[row]}
                   {isDuplicate(table, row) && " · duplicate"}
@@ -257,7 +257,7 @@ export function Timeline({ fields, table, inspect }: TimelineProps) {
         {matches.map(({ column, label }) => (
           <button key={column} title={label} aria-pressed={!hidden.includes(column)}
             onClick={() => setHidden(hidden.includes(column) ? hidden.filter((key) => key !== column) : [...hidden, column])}
-            className="rounded-full border border-line px-3 py-1.5 font-mono text-xs wrap-anywhere text-muted aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-accent-strong">
+            className="rounded border border-line px-2.5 py-1 font-mono text-xs wrap-anywhere text-muted hover:border-axis aria-pressed:border-axis aria-pressed:bg-raised aria-pressed:text-ink">
             {!hidden.includes(column) && "✓ "}{column}
           </button>
         ))}

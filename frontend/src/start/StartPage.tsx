@@ -16,6 +16,9 @@ import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
 
+// The header of the satellite list and every row share these columns.
+const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-x-6 sm:grid-cols-[minmax(0,1fr)_5rem_6rem_11rem]";
+
 /** A result that a person made by hand. It is shown, but it is not this app's work. */
 function isManual(satellite: Satellite): boolean {
   return satellite.result?.source === "reference";
@@ -43,7 +46,7 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
 
   return (
     <section className="mission py-3">
-      <p className="mb-2 font-mono text-xs tracking-widest text-accent-strong">NORAD {norad}</p>
+      <p className="mb-1 text-sm text-muted tabular-nums">NORAD {norad}</p>
       <PageHeader title={name} />
       <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
         <div className="flex flex-wrap items-center gap-3">
@@ -82,13 +85,13 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
           )}
           {viewable && (
             <ButtonLink variant={canStart ? "secondary" : "primary"} to={`/satellite/${norad}`}>
-              View details →
+              View details
             </ButtonLink>
           )}
           {state === "not_decodable" && !viewable && (
             <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
           )}
-          {next && <button type="button" className="px-4 py-2 font-medium hover:text-accent-strong" onClick={next}>Next satellite →</button>}
+          {next && <button type="button" className="px-3 py-2 text-muted hover:text-ink" onClick={next}>Next satellite</button>}
         </div>
       </div>
     </section>
@@ -127,7 +130,7 @@ export function StartPage() {
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-      <div className={current ? "flight-deck grid items-center gap-x-6 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]" : ""}>
+      <div className={current ? "grid items-center gap-x-6 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]" : ""}>
         {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
             next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
         {current && (
@@ -169,40 +172,45 @@ export function StartPage() {
           )}
           {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
         </div>
+        <div aria-hidden="true" className={`${ROW} hidden border-b border-line px-3 pb-2 text-xs text-muted sm:mr-48 sm:grid`}>
+          <span>Name</span><span>NORAD</span><span className="text-right">Messages</span><span>State</span>
+        </div>
         <ul className="max-h-[55vh] divide-y divide-line overflow-y-auto">
           {matches.map((satellite) => (
             <li key={satellite.norad} className="flex items-center">
               <button
                 type="button"
                 aria-pressed={satellite.norad === current?.norad}
-                className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
+                className={`${ROW} grid min-w-0 flex-1 cursor-pointer items-center gap-y-1 px-3 py-2.5 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:bg-raised aria-pressed:shadow-[inset_2px_0_0_var(--color-ink)]`}
                 onClick={() => select(satellite.norad)}
               >
-                <span className="flex flex-col wrap-anywhere sm:flex-row sm:items-center sm:gap-6">
-                  <span className="block font-semibold sm:min-w-44">{satellite.name}</span>
-                  <span className="text-xs text-muted">NORAD {satellite.norad}</span>
-                  {satellite.message_count !== null && <span className="hidden text-sm text-muted sm:inline">{formatCount(satellite.message_count)} messages</span>}
+                <span className="font-medium wrap-anywhere">{satellite.name}</span>
+                <span className="text-muted tabular-nums">{satellite.norad}</span>
+                <span className="hidden text-right text-muted tabular-nums sm:block">
+                  {satellite.message_count === null ? "–" : formatCount(satellite.message_count)}
                 </span>
-                <span className="flex flex-wrap justify-end gap-2">
+                <span className="flex flex-wrap gap-3">
                   {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
                   <StateBadge state={satellite.state} />
                 </span>
               </button>
-              {(satellite.state === "decoded" || isManual(satellite)) && (
+              <span className="flex w-20 shrink-0 justify-end gap-4 px-3 text-sm sm:w-48">
+                {(satellite.state === "decoded" || isManual(satellite)) && (
+                  <>
                     <Link to={`/satellite/${satellite.norad}#data`} aria-label={`Measurements for ${satellite.name}`}
-                      className="hidden px-3 py-3 text-sm text-orchid hover:underline sm:inline">Measurements</Link>
-                  )}
-                  {(satellite.state === "decoded" || isManual(satellite)) && (
-                <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
-                  className="px-3 py-3 text-sm whitespace-nowrap text-accent-strong hover:underline focus-visible:-outline-offset-2">
-                  Details →
-                </Link>
-              )}
+                      className="hidden text-muted hover:text-ink sm:inline">Measurements</Link>
+                    <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
+                      className="text-ink underline decoration-axis underline-offset-4 hover:decoration-ink">
+                      Details
+                    </Link>
+                  </>
+                )}
+              </span>
             </li>
           ))}
         </ul>
       </section>
-      <div className="mission-counts mt-6 grid border-t border-line sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent max-sm:[&>div]:p-3">
+      <div className="mt-8 grid gap-6 border-t border-line pt-2 sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent [&>div]:px-0 max-sm:[&>div]:py-2">
         <Stat value={formatCount(1764)} label="Sending messages" note={source} />
         <Stat value={formatCount(210)} label="Already readable" note={source} />
         <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />

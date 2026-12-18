@@ -188,10 +188,11 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
   return (
     <>
       {active && (
-        <nav aria-label="Explore satellite" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
-          <Link className="text-accent-strong hover:underline" to="#data">Satellite data ↓</Link>
-          {values && has.frames && <Link className="text-orchid hover:underline" to="#bits">Bit explorer ↓</Link>}
-          {hasOrbit && <Link className="text-sunlit hover:underline" to="#magnetic">Magnetic map ↓</Link>}
+        <nav aria-label="Explore satellite" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
+          <span>Jump to</span>
+          <Link className="text-ink hover:underline" to="#data">Satellite data</Link>
+          {values && has.frames && <Link className="text-ink hover:underline" to="#bits">Bit explorer</Link>}
+          {hasOrbit && <Link className="text-ink hover:underline" to="#magnetic">Magnetic map</Link>}
         </nav>
       )}
       {decoded.error !== null && <ErrorNote>{decoded.error}</ErrorNote>}
@@ -213,7 +214,7 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
 
       {active && (
         <section id="data" className="data-browser min-w-0 border-t border-line pt-6">
-          <h2 className="text-2xl font-semibold tracking-tight">Satellite data</h2>
+          <h2 className="text-xl font-semibold">Satellite data</h2>
           <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} active={active}
             select={(id) => navigate(`#${id}`, { replace: true })} />
           {list !== null && values !== null && (
@@ -311,11 +312,11 @@ export function DetailNavigation({ detail, hasOrbit, hasValues, active, select }
       {detail.shown === "reference" && <ManualTestBadge />}
       {sections.map(({ id, label }) => (
         <button key={id} aria-pressed={active === id} onClick={() => select(id)}
-          className="border-b-2 border-transparent py-3 font-medium text-muted hover:text-ink aria-pressed:border-accent aria-pressed:text-accent-strong">
+          className="-mb-px border-b-2 border-transparent py-3 text-muted hover:text-ink aria-pressed:border-ink aria-pressed:text-ink">
           {label}
         </button>
       ))}
-      <a href={hasOrbit ? "#orbit" : "#content"} className="ml-auto py-2 text-accent-strong">↑ {hasOrbit ? "Replay" : "Overview"}</a>
+      <a href={hasOrbit ? "#orbit" : "#content"} className="ml-auto py-2 text-muted hover:text-ink">Back to {hasOrbit ? "replay" : "overview"}</a>
     </nav>
   );
 }

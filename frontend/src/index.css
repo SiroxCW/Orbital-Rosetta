@@ -11,32 +11,32 @@
 */
 @theme {
   /* Surfaces, from back to front. */
-  --color-page: #080c19;
-  --color-surface: #101829;
-  --color-raised: #1b2841;
+  --color-page: #0d0e10;
+  --color-surface: #15171a;
+  --color-raised: #1e2125;
 
   /* Lines: hairlines and chart grids, then axes and control borders. */
-  --color-line: #28344c;
-  --color-axis: #51627e;
+  --color-line: #2a2d33;
+  --color-axis: #4a4f57;
 
   /* Text. */
-  --color-ink: #f2f6ff;
-  --color-muted: #a6b6cf;
+  --color-ink: #ebe9e6;
+  --color-muted: #9a9ea6;
 
   /* The one colour for links, buttons and whatever is in progress. */
-  --color-accent: #48d5dc;
-  --color-accent-strong: #87e8f4;
-  --color-orchid: #b4a0ff;
+  --color-accent: #8ab4f8;
+  --color-accent-strong: #b6cffb;
+  --color-orchid: #b6cffb;
 
   /* States. Never the only sign: always together with an icon and a word. */
-  --color-good: #58e3a6;
-  --color-warning: #fbb315;
-  --color-critical: #eb6263;
+  --color-good: #6cc79c;
+  --color-warning: #e8b04a;
+  --color-critical: #e0675f;
 
   /* Where the satellite was when a message arrived. */
-  --color-sunlit: #ffb753;
-  --color-penumbra: #e24d8b;
-  --color-eclipse: #9986ff;
+  --color-sunlit: #f0b259;
+  --color-penumbra: #d9628f;
+  --color-eclipse: #8f8cf0;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -87,10 +87,6 @@
   order: -2;
 }
 
-.flight-deck {
-  background: radial-gradient(ellipse at 74% 54%, #34226466, transparent 55%),
-              radial-gradient(ellipse at 86% 46%, #14526955, transparent 48%);
-}
 .data-browser > div:not([hidden]) { min-height: min(62vh, 38rem); }
 .data-browser > section, .data-browser #values > section {
   padding: 0;
@@ -103,28 +99,20 @@
 .data-browser button:disabled { opacity: .4; }
 .data-browser [aria-label="Measurements"] button { flex-shrink: 0; max-width: 100%; }
 .data-browser [aria-label="Measurements"] button:focus-visible { outline-offset: -2px; }
-.data-browser table thead th { font-size: .8rem; font-weight: 500; color: var(--color-accent-strong); }
-.flight-deck .mission h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); }
-.flight-deck .mission > p { color: var(--color-sunlit); }
-.mission-counts > :first-child > p:first-child { color: var(--color-accent); }
-.mission-counts > :nth-child(2) > p:first-child { color: var(--color-orchid); }
-.mission-counts > :last-child > p:first-child { color: var(--color-sunlit); }
+.data-browser table thead th { font-size: .75rem; font-weight: 500; color: var(--color-muted); }
 
 .evidence-grid > section {
   border: 0;
   background: transparent;
   padding: .5rem 0;
 }
-.evidence-grid { column-gap: 2rem; }
-.field-readout { color: var(--color-accent-strong); }
-.evidence-grid dl > div:first-child dd { color: var(--color-sunlit); }
-.evidence-grid dl > div:last-child dd { color: var(--color-orchid); }
+.evidence-grid { column-gap: 3rem; }
 
 .mission h1 {
-  font-size: clamp(2.25rem, 4.3vw, 4rem);
-  letter-spacing: -.055em;
-  line-height: 1.08;
-  font-weight: 550;
+  font-size: clamp(2rem, 3.2vw, 2.75rem);
+  letter-spacing: -.02em;
+  line-height: 1.1;
+  font-weight: 600;
 }
 
 .mission > div:has(> div > h1) {
@@ -149,19 +137,18 @@
     @apply mt-1 max-w-[90vw] rounded-xl border border-line bg-surface p-1 text-sm text-ink shadow-xl;
   }
   .field-picker option { @apply rounded-lg px-3 py-2 whitespace-normal; }
-  .field-picker option:checked { @apply text-accent-strong; }
+  .field-picker option:checked { @apply font-medium text-ink; }
   .field-picker option:is(:hover, :focus-visible) { @apply bg-raised; }
 }
 
 @media (min-width: 940px) and (max-height: 760px) {
   main#content { padding-block: 1rem; }
-  .mission h1 { font-size: 2.25rem; }
+  .mission h1 { font-size: 2rem; }
   .mission > div:has(> div > h1) { margin-bottom: .5rem; }
   .mission + section ul button { padding-block: .5rem; }
 }
 
 .earth-view {
-  background: radial-gradient(circle closest-side, transparent 75%, color-mix(in srgb, var(--color-accent-strong) 50%, transparent) 79%, color-mix(in srgb, var(--color-accent) 9%, transparent) 82%, transparent 99%);
   cursor: grab;
 }
 

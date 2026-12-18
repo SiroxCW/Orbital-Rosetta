@@ -233,9 +233,9 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
     <section className="grid items-center gap-6 border-y border-line py-4 min-[940px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
       <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Telemetry</h2>
-        <span className="font-mono text-xs tracking-widest text-accent-strong">
-          FRAME {formatCount(index + 1)} / {formatCount(track.count)}
+        <h2 className="text-xl font-semibold">Telemetry</h2>
+        <span className="text-sm text-muted tabular-nums">
+          Message {formatCount(index + 1)} of {formatCount(track.count)}
         </span>
       </div>
       <div className="my-3 flex flex-wrap items-center gap-2 [&>button]:px-3 [&>button]:py-1.5">

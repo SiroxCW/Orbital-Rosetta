@@ -20,7 +20,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </svg>
             Orbital Rosetta
           </Link>
-          {pathname !== "/" && <Link to="/" className="text-sm text-accent-strong hover:underline">← All satellites</Link>}
+          {pathname !== "/" && <Link to="/" className="text-sm text-muted hover:text-ink">All satellites</Link>}
         </div>
       </header>
       <main id="content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-8">{children}</main>

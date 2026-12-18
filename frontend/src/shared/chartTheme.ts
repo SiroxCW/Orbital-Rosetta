@@ -3,18 +3,18 @@
 // both files in step.
 
 export const CHART = {
-  surface: "#101829",
-  raised: "#1b2841",
-  line: "#28344c",
-  axis: "#51627e",
-  ink: "#f2f6ff",
-  muted: "#a6b6cf",
-  accent: "#48d5dc",
-  sunlit: "#ffb753",
-  penumbra: "#e24d8b",
-  eclipse: "#9986ff",
+  surface: "#15171a",
+  raised: "#1e2125",
+  line: "#2a2d33",
+  axis: "#4a4f57",
+  ink: "#ebe9e6",
+  muted: "#9a9ea6",
+  accent: "#8ab4f8",
+  sunlit: "#f0b259",
+  penumbra: "#d9628f",
+  eclipse: "#8f8cf0",
   /** For values whose lighting is not known. */
-  neutral: "#a6b6cf",
+  neutral: "#9a9ea6",
   /** The shade over the part of a map that has night. */
   night: "#000000",
 } as const;

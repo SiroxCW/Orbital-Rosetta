@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -93,7 +93,7 @@ test("decoded card links to detail and shows formatted result provenance", () =>
   assert.ok(view.includes(`href="/satellite/${decoded.norad}"`));
   assert.ok(view.includes(decoded.result.source));
   assert.ok(view.includes(decoded.result.generated.slice(0, 16).replace("T", " ") + " UTC"));
-  assert.match(view, />View details →</);
+  assert.match(view, />View details</);
   assert.ok(view.includes(`aria-label="Details for ${decoded.name}"`));
   assert.ok(!view.includes(`aria-label="Details for ${unchecked.name}"`));
 });
@@ -104,7 +104,7 @@ test("a result made by hand is marked as a manual test and not counted as decode
   assert.ok(html.includes("Manual test from 16 December 2026"));
   assert.ok(html.includes("not by a run of this app"));
   assert.match(html, />0<\/p>/);
-  assert.match(html, />View details →</);
+  assert.match(html, />View details</);
   assert.doesNotMatch(page(), /Manual test/);
 });
 
@@ -112,7 +112,7 @@ test("a manual test stays on view under a run that failed, with the run's own st
   const result = { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" };
   const list = { ...example, satellites: [{ ...decoded, state: "failed", result }, unchecked] };
   const html = page({ list, status: { ...running, state: "failed" } });
-  for (const part of [">Try again<", ">View details →<", "Manual test from 16 December 2026", running.message]) {
+  for (const part of [">Try again<", ">View details<", "Manual test from 16 December 2026", running.message]) {
     assert.ok(html.includes(part), part);
   }
   // The label "Manual test" belongs next to "Decoded" only. Here the state is the run's.
