@@ -175,6 +175,69 @@ def test_the_apps_own_result_comes_before_the_reference(settings: Settings, clie
     assert detail(client)["fields"]["method"] == EXAMPLE_FIELDS["method"]
 
 
+def put_both(settings: Settings) -> None:
+    """A decoded result of the app and, next to it, one made by hand."""
+    folder = put_reference(settings)
+    write(folder / "fields.json", json.dumps(dict(EXAMPLE_FIELDS, method="made by hand")))
+    own = settings.results_dir / str(NORAD)
+    write(own / "fields.json", json.dumps(EXAMPLE_FIELDS))
+    write(own / "log.md", "# Log\n\n- Written by the pipeline.\n")
+    decoded = make_status(NORAD, "decoded", started_at_utc=STARTED, finished_at_utc=FINISHED, fields_found=5)
+    write_status(settings.results_dir, decoded)
+
+
+def picked(client: TestClient, call: str, source: str) -> Any:
+    answer = client.get(f"/api/satellites/{NORAD}/{call}", params={"source": source})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_both_results_stay_reachable_after_a_decoded_run(settings: Settings, client: TestClient) -> None:
+    put_both(settings)
+    # Without a pick the app's own result is shown, and the list names only that one.
+    assert entry(client)["result"]["source"] == "pipeline"
+    own = detail(client)
+    assert (own["shown"], own["sources"]) == ("pipeline", {"pipeline": True, "reference": True})
+    assert own["reference_generated"] == EXAMPLE_FIELDS["generated"]
+    assert own["fields"]["method"] == EXAMPLE_FIELDS["method"]
+    by_hand = picked(client, "detail", "reference")
+    assert (by_hand["shown"], by_hand["fields"]["method"]) == ("reference", "made by hand")
+    assert by_hand["has"]["decoded"] is True
+    assert by_hand["has"]["run_log"] is False
+    assert "Made by hand" in picked(client, "log", "reference")["text"]
+    assert "Written by the pipeline" in picked(client, "log", "pipeline")["text"]
+    assert picked(client, "decoded", "reference")["row_count"] > 0
+    assert client.get(f"/api/satellites/{NORAD}/decoder", params={"source": "reference"}).status_code == 200
+    assert client.get(f"/api/satellites/{NORAD}/decoder", params={"source": "pipeline"}).status_code == 404
+
+
+def test_fields_of_a_run_can_be_picked_while_the_reference_is_the_default(
+    settings: Settings, client: TestClient
+) -> None:
+    put_reference(settings)
+    own = settings.results_dir / str(NORAD)
+    write(own / "fields.json", json.dumps(dict(EXAMPLE_FIELDS, fields=EXAMPLE_FIELDS["fields"][:2])))
+    failed = make_status(NORAD, "failed", message="Step 4 broke.", started_at_utc=STARTED, finished_at_utc=FINISHED)
+    write_status(settings.results_dir, failed)
+    assert detail(client)["shown"] == "reference"
+    so_far = picked(client, "detail", "pipeline")
+    assert (so_far["shown"], len(so_far["fields"]["fields"])) == ("pipeline", 2)
+    assert so_far["status"] == failed
+
+
+def test_a_pick_that_is_not_there_falls_back_to_what_the_app_shows(settings: Settings, client: TestClient) -> None:
+    put_reference(settings)
+    assert picked(client, "detail", "pipeline")["shown"] == "reference"
+    assert picked(client, "detail", "something else")["shown"] == "reference"
+    shutil.rmtree(settings.reference_dir)
+    answer = picked(client, "detail", "reference")
+    assert (answer["shown"], answer["sources"], answer["reference_generated"]) == (
+        "pipeline",
+        {"pipeline": False, "reference": False},
+        None,
+    )
+
+
 def test_broken_reference_is_reported_and_not_skipped(settings: Settings, client: TestClient) -> None:
     folder = put_reference(settings)
     write(folder / "fields.json", json.dumps(dict(EXAMPLE_FIELDS, norad=12345)))
