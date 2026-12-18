@@ -13,7 +13,7 @@ from backend.pipeline.findings import checked_judgments, column_name, formula_fa
 from backend.pipeline.framing import parse_all
 from backend.pipeline.inputs import Message
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
-from backend.pipeline.physics import match_against_physics
+from backend.pipeline.physics import NOT_BUILT, match_against_physics
 from backend.pipeline.report import write_report
 from backend.pipeline.sums import sum_findings
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, FixedModel, checked_files, run_contract_check
@@ -244,5 +244,5 @@ def test_time_limit_stops_the_tests_and_says_which_were_not_run(results: Path, m
         [battery_type()], FixedModel([]), "instructions", fields, StatusWriter(EXAMPLE_NORAD), log
     )
     assert columns == [] and fields.fields == []
-    assert all(note.startswith("Not run, the time limit of 0 minutes was reached") for note in notes)
-    assert len(notes) == 3
+    assert all(note.startswith("Not run, the time limit of 0 minutes was reached") for note in notes[:3])
+    assert notes[3:] == [NOT_BUILT]
