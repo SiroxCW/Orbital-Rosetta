@@ -26,10 +26,12 @@ Name each reading, if the measurements support a name.
 The test: {test_description}
 
 Rules:
-- Use only what the measurements show. If a reading cannot be named with reason, set "name" to null.
-  A wrong name is worse than no name.
-- "name": plain words, for example "battery pack voltage" or "solar panel current". Say which part
-  of the satellite only when the measurements show it.
+- Use only what the measurements show. A wrong name is worse than no name.
+- "name": plain words, for example "battery pack voltage" or "solar panel current". Name at the
+  level the measurements support. When the exact meaning is open, a general name that is certainly
+  true is right, for example "seconds counter (clock or uptime)" or "value that is higher in
+  sunlight". Say which part of the satellite only when the measurements show it. Set "name" to null
+  only when not even a general name is supported.
 - "unit" and "formula": the raw number is what was measured. Give a unit only when the range of the
   raw numbers makes it plausible, and then say so in "note". Otherwise use "unit": "raw" and
   "formula": "raw". Allowed formulas: "raw", "raw * <number>", "raw / <number>".
@@ -185,6 +187,8 @@ def to_field(finding: Finding, reading: Reading, judgment: Judgment | None, mode
         name = f"{reading.role} at offset {candidate.offset} (meaning unknown)"
         unit, formula, confidence = "", "raw", "none"
         evidence = reading.evidence
+        if judgment is not None:
+            evidence += f" Model {model_name} gave it no name: {judgment.reason}"
         column = column_name(f"{message_type.label} offset {candidate.offset} raw", "", taken)
     else:
         name, unit, formula, confidence = judgment.name, judgment.unit, judgment.formula, judgment.confidence
