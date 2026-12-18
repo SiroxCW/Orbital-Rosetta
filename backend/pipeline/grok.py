@@ -16,6 +16,7 @@ BACKOFF_SECONDS = (5, 20, 60)
 # Measured on 18 December 2026: the same judgment took about 25 s with "low"
 # and 60 to 140 s without it. A run has to finish within minutes.
 REASONING_EFFORT = "low"
+EFFORT_NOTE = f"{REASONING_EFFORT} (fixed in the pipeline)"
 
 
 class GrokSender:

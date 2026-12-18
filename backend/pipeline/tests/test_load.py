@@ -50,7 +50,7 @@ def test_log_says_what_was_loaded_and_which_model_answered(folder: Path) -> None
     run(EXAMPLE_NORAD, check_only=True, make_model=lambda: FixedModel([ACCESS_OK]))
     log = (folder / "results" / str(EXAMPLE_NORAD) / "log.md").read_text(encoding="utf-8")
     assert "Read 7 messages from 4 stations" in log
-    assert "Model provider: test-provider. Model: fixed-test-model." in log
+    assert "Model provider: test-provider. Model: fixed-test-model. Effort: test-effort." in log
     assert "fixed-test-model is reachable" in log
     assert "CC BY-SA 4.0" in log
 
@@ -77,6 +77,7 @@ def test_missing_orbit_context_ends_in_failed(folder: Path, capsys: pytest.Captu
 class UnreachableModel:
     provider = "test-provider"
     name = "unreachable-test-model"
+    effort = "test-effort"
 
     def ask(self, instructions: str, question: str) -> Answer:
         raise PipelineError("The Grok API answered with HTTP 401.")
