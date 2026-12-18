@@ -69,7 +69,7 @@ def messages() -> list[Message]:
             payload = b"\x01" + (7000 + number).to_bytes(2, "big") + (70000 * number).to_bytes(3, "little")
         raw = RADIO_HEADER + payload
         raws.append(raw + crc16_x25(raw).to_bytes(2, "little") if number % 4 == 0 else raw)
-    raws += [b"Error_CRC", RADIO_HEADER + bytes([1, 2, 3, 4, 5, 6, 7, 8, 9]), RADIO_HEADER + bytes([3, 0, 0, 0, 0, 0])]
+    raws += [b"TEXT ONLY", RADIO_HEADER + bytes([1, 2, 3, 4, 5, 6, 7, 8, 9]), RADIO_HEADER + bytes([3, 0, 0, 0, 0, 0])]
     return [
         Message(row, raw, "TEST-JN88ee", START + timedelta(seconds=40 * row), ORBIT) for row, raw in enumerate(raws)
     ]

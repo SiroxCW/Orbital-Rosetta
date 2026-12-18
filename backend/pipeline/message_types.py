@@ -26,7 +26,7 @@ QUESTION = """\
 A satellite sends several kinds of message. They were grouped by payload length (the bytes after the
 radio header). In each group, the listed offsets near the start of the payload take only a few
 values. Decide for each group which of these offsets are type markers: bytes that select how the
-rest of the payload is laid out, such as a message type, a stream number or a fragment index.
+rest of the payload is laid out, such as a message type.
 A byte that is just a value with few states (a flag, a mode, the high byte of a number, a sign
 extension 00/FF) is not a marker. If the samples of two values show the same layout, it is not a
 marker. When unsure, leave it out.

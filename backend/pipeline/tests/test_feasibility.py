@@ -39,8 +39,8 @@ def message(row: int, body: bytes, illumination: str = "sunlit") -> Message:
 
 def test_radio_header_is_found_in_the_example_and_not_in_text(folder: Path) -> None:
     assert {radio_header_length(message.raw) for message in read_messages(EXAMPLE_NORAD)} == {16}
-    assert radio_header_length(b"Error_CRC") == 0
-    assert radio_header_length(bytes.fromhex("D8A99019C45D257F9B")) == 0
+    assert radio_header_length(b"TEXT ONLY") == 0
+    assert radio_header_length(bytes.fromhex("0123456789ABCDEF01")) == 0
 
 
 def test_check_on_the_example_ends_in_not_decodable_with_a_valid_status(folder: Path) -> None:
