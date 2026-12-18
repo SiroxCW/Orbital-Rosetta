@@ -115,6 +115,9 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
               View data
             </ButtonLink>
           )}
+          {state === "decoded" && (
+            <Button onClick={start} disabled={!status && !error}>Run again</Button>
+          )}
           {state === "not_decodable" && !viewable && (
             <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
           )}

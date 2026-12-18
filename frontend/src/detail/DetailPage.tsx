@@ -67,6 +67,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
           <div className="flex flex-wrap items-center gap-2">
             {standsIn && <ManualTestBadge />}
             <StateBadge state={status.state} />
+            {status.state === "decoded" && <Button onClick={decode}>Run again</Button>}
           </div>
         }
       />
@@ -103,13 +104,6 @@ function SatelliteDetail({ norad }: { norad: number }) {
       {manual && (
         <Notice
           title={`This result is a manual test${detail.reference_generated === null ? "" : ` from ${formatUtcLongDay(detail.reference_generated)}`}`}
-          aside={
-            standsIn ? (
-              <Button variant="primary" onClick={decode}>
-                Decode with the pipeline
-              </Button>
-            ) : undefined
-          }
         >
           It was worked out by hand, not by a run of this app.
           {!sources.pipeline && " It is shown because the pipeline has no result for this satellite."}
