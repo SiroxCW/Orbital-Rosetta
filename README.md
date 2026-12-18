@@ -10,7 +10,7 @@ An AI agent that figures out what an undocumented satellite is saying.
 
 Small satellites constantly radio down status messages: battery level, temperatures, solar panel power. Volunteer ground stations around the world record them, but they arrive as raw bytes. If no decoder exists for a satellite, that data stays unreadable.
 
-Orbital Rosetta takes those raw bytes and works out the format on its own. It uses physics as the answer key. We can calculate where a satellite was at any moment, so we know when it was in sunlight and when it was in Earth's shadow. A value that drops to zero in every shadow is solar power. A value that warms and cools once per orbit is a temperature.
+Orbital Rosetta takes those raw bytes and works out the format on its own. It uses physics as the answer key. We can calculate where a satellite was at any moment, so we know when it was in sunlight and when it was in Earth's shadow. A value that drops to zero in every shadow is solar power. Values that add up to another value in the same message are parts and their total, such as battery cells and the pack voltage.
 
 It targets satellites on amateur radio frequencies. The international radio rules forbid encrypting this data there, so it is meant to be readable by anyone.
 
@@ -29,7 +29,18 @@ It targets satellites on amateur radio frequencies. The international radio rule
 | Battery temperature | 7 °C |
 | Battery charge cycles so far | 340 |
 
-You also get charts that show the proof for each field, a timeline of the satellite's health, and a decoder file that makes the satellite readable for everyone from then on.
+You also get two charts that show the main proofs, a timeline of the satellite's health, a replay of its orbit, and a decoder file for the identified fields in the format SatNOGS uses.
+
+## Where it stands today
+
+Status on 18 December 2026, the day of the hackathon.
+
+- **Prepared before the hackathon:** the idea, these documents, the contracts between the parts of the app, the deployment setup, and a manual test on the satellite SamSat-Ionosphere from 16 December 2026. The manual test was worked out by hand. The app shows it as "Manual test".
+- **Built at the hackathon:** all code in `backend/` and `frontend/`.
+- **What the tool found by itself today:** on SamSat-Ionosphere it named 16 fields, among them the four battery cells, the pack voltage as their sum, two solar inputs and the battery current. The manual test found 37. For Thybolt-2 and PRATHAM it reported correctly that their messages are plain text, so there is nothing to decode.
+- **Not built yet:** the search for outside evidence, repeated rounds of new hypotheses, the repair of a decoder that fails its test, and the tests for temperatures, magnetic field and restarts.
+
+The fields are well-supported hypotheses. Only the satellite's team can confirm them.
 
 ## Why would you need this?
 
@@ -48,7 +59,7 @@ A normal program can only format data when the format is known. Here the format 
 - **Researching:** it looks for hints on the mission website, in papers and in the team's posts on X.
 - **Writing the decoder:** it writes the decoder, runs it on all recorded data, and fixes what breaks.
 
-Plain code does the orbit math and statistics. The agent decides what to test, judges the results and changes its mind when something doesn't fit.
+This is the design. In today's version, plain code does the orbit math, the statistics and the tests, writes the decoder and tests it on every recorded message. The model makes three kinds of judgment: whether the data can be decoded at all, which bytes mark the type of a message, and what a value that passed a test is (name, unit, conversion, confidence). It cannot add a field of its own, and every judgment is written to a log that a person can read. Adapting, researching and repairing the decoder are not built yet.
 
 ## Why the name?
 
@@ -62,4 +73,4 @@ Rules for AI coding agents working on this repo: [AGENTS.md](AGENTS.md)
 
 Satellite data: SatNOGS, licensed CC BY-SA 4.0.
 
-Built at the Grok Build Hackathon Vienna, December 2026.
+Built at the Grok Build Hackathon Vienna on 18 December 2026.
