@@ -29,9 +29,18 @@ export interface FieldsFile {
   fields: Field[];
 }
 
+/** Whose result is shown: the pipeline's, or one that a person made by hand. */
+export type Source = "pipeline" | "reference";
+
 export interface Detail {
   satellite: Satellite;
   status: Status;
+  /** Whose result `fields` and `has` describe. */
+  shown: Source;
+  /** Which results there are to pick from. */
+  sources: Record<Source, boolean>;
+  /** When the result made by hand was made. Null when there is none that can be read. */
+  reference_generated: string | null;
   fields: FieldsFile | null;
   /** Why fields.json cannot be shown, when it is there but broken. */
   fields_problem: string | null;
@@ -70,12 +79,13 @@ export interface Frame {
   observer: string;
 }
 
-export function getDetail(norad: number, signal?: AbortSignal): Promise<Detail> {
-  return call("GET", `/satellites/${norad}/detail`, signal);
+/** `source` is the result the reader picked. Null leaves the choice to the app. */
+export function getDetail(norad: number, source: Source | null, signal?: AbortSignal): Promise<Detail> {
+  return call("GET", `/satellites/${norad}/detail${source === null ? "" : `?source=${source}`}`, signal);
 }
 
-export function getDecoded(norad: number, signal?: AbortSignal): Promise<Table> {
-  return call("GET", `/satellites/${norad}/decoded`, signal);
+export function getDecoded(norad: number, source: Source, signal?: AbortSignal): Promise<Table> {
+  return call("GET", `/satellites/${norad}/decoded?source=${source}`, signal);
 }
 
 export function getOrbit(norad: number, signal?: AbortSignal): Promise<OrbitTable> {
@@ -108,11 +118,11 @@ export function getExamples(norad: number, signal?: AbortSignal): Promise<Exampl
 /** "log" and "report" belong to the result that is shown, "run-log" to the app's own run. */
 export type TextKind = "log" | "report" | "run-log";
 
-export async function getText(norad: number, what: TextKind, signal?: AbortSignal): Promise<string> {
-  const answer = await call<{ text: string }>("GET", `/satellites/${norad}/${what}`, signal);
+export async function getText(norad: number, what: TextKind, source: Source, signal?: AbortSignal): Promise<string> {
+  const answer = await call<{ text: string }>("GET", `/satellites/${norad}/${what}?source=${source}`, signal);
   return answer.text;
 }
 
-export function decoderAddress(norad: number): string {
-  return `/api/satellites/${norad}/decoder`;
+export function decoderAddress(norad: number, source: Source): string {
+  return `/api/satellites/${norad}/decoder?source=${source}`;
 }

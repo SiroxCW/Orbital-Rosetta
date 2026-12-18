@@ -108,19 +108,26 @@ The agent runs on Grok.
 
 ## What the user sees
 
-1. **Progress:** while a satellite is being decoded, the current step and the fields found so far.
-2. **Field table:** name, position in the message, unit, formula, confidence and the evidence for the label, marked as independent or not.
-3. **One message, decoded:** a message as hex, exactly as it was received, next to the values read from it. The bytes of a field are not highlighted yet. The table says where each field stands.
-4. **Proof charts:** values that add up to another value in the same record, and a value in sunlight against the same value in Earth's shadow. A chart warns when the pipeline marks the evidence of a field as not fully independent.
-5. **Health timeline:** every decoded value over time, coloured by the satellite's lighting.
-6. **Orbit replay:** where the satellite was for each message, with day and night.
-7. **Magnetic map:** the model of Earth's magnetic field next to a decoded value.
-8. **Report and agent log:** what was found, what stayed unknown, and the hypotheses tried, accepted and rejected.
-9. **Decoder download:** a Kaitai Struct file, the format SatNOGS uses.
+The page of a satellite tells one story from top to bottom. Always visible:
 
-Where there is no data, a view says "No data" and why. The reboot map is not built yet.
+1. **Progress:** while a satellite is being decoded, the current step.
+2. **Which result:** when the pipeline has a result and a manual test exists too, a switch between "Pipeline run" and "Manual test" with its date. Both stay reachable at all times.
+3. **Summary:** how many fields were found, and how many of them have a known meaning. A field has none when its confidence is "none" or its name says that the meaning is unknown.
+4. **Two proof charts,** each with one sentence on what it proves: values that add up to another value in the same record, and a value in sunlight against the same value in Earth's shadow. A chart warns when the pipeline marks the evidence of a field as not fully independent. The first chart is shown when the parts add up in at least 90 % of the records. The second is shown when a value changes clearly with the sunlight: of 100 pairs of one record in sunlight and one in shadow, the one in sunlight is the higher in at least 85, or the lower in at least 85. A missing reading counts as lower than every value.
+5. **Orbit replay:** where the satellite was for each message, with day and night on the map. Below the map, one decoded value record after record, with the stretches shaded in which the satellite was in Earth's shadow, and a line at the moment the replay shows. It starts with the best-supported value that changes with the sunlight: highest confidence first, then independent evidence, then the clearest change. Only records that were received live are plotted, because for a stored record the lighting at the time of measurement is not known. The gaps between two passes are left out.
 
-A satellite for which the pipeline has no decoded result can show a result that was made by hand before the build. The page says that it is a manual test and when it was made. When a run of the app is going on, has failed or found nothing to decode, the status of that run stands at the top, with the run's own agent log, and the manual test stays below it. The start page marks the manual test too and does not count it as decoded by Orbital Rosetta. For SamSat-Ionosphere (61784) this is a manual test from 16 December 2026.
+Closed under "Details" until the reader opens it:
+
+6. **Field table:** name, position in the message, unit, formula, confidence and the evidence for the label, marked as independent or not.
+7. **Health timeline:** every decoded value over time, coloured by the satellite's lighting.
+8. **Magnetic map:** the model of Earth's magnetic field, and next to it a decoded value when one was received live.
+9. **One message, decoded:** a message as hex, exactly as it was received, next to the values read from it. The bytes of a field are not highlighted yet. The table says where each field stands.
+10. **Report and agent log:** what was found, what stayed unknown, and the hypotheses tried, accepted and rejected.
+11. **Decoder download:** a Kaitai Struct file, the format SatNOGS uses.
+
+A part that has nothing to show is left out. The page does not fill it with "No data". The reboot map is not built yet.
+
+A satellite for which the pipeline has no decoded result can show a result that was made by hand before the build. The page says that it is a manual test and when it was made. When a run of the app is going on, has failed or found nothing to decode, the status of that run stands at the top, with the run's own agent log, and the manual test stays below it. Once a run has ended as decoded, the page shows the pipeline's result first, and the switch leads back to the manual test. The start page marks the manual test too and does not count it as decoded by Orbital Rosetta. For SamSat-Ionosphere (61784) this is a manual test from 16 December 2026.
 
 When the feasibility check finds nothing to decode, that is shown as a result and not as a failure: the headline "Nothing to decode", the reason the pipeline gave, and three of the satellite's messages read as text (one character per byte, a dot for a byte that is not printable).
 
@@ -176,7 +183,7 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 - That restarts are caused by radiation.
 - That the reboot map measures the radiation belt. It shows where restarts happened.
 - That the magnetic map measures Earth's magnetic field. Its first map shows a model value.
-- That the shading in the orbit replay is the satellite's shadow. It is night on the ground.
+- That the shading on the map of the orbit replay is the satellite's shadow. It is night on the ground. Only the plot below the map shades the stretches in which the satellite itself was in Earth's shadow, as calculated from its orbit.
 - That the fields it identifies are confirmed. Only the satellite's team can confirm them.
 
 ## Limits

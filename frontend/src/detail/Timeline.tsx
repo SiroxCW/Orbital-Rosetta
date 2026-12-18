@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { axisLook, tooltipLook } from "../shared/chartTheme";
-import { EmptyState } from "../shared/EmptyState";
 import { formatAmount, formatUtc, formatValue, utcMillis } from "../shared/format";
 import { Panel } from "../shared/Panel";
 import { Choice } from "../shared/Select";
@@ -139,6 +138,9 @@ function FieldChart({ table, info, days }: { table: Table; info: ValueColumn; da
   const data = useMemo(() => series(table, info.column), [table, info.column]);
   const from = days === null ? null : data.newest - days * DAY_MS;
   const chart = useMemo(() => option(data, from), [data, from]);
+  if (data.count === 0) {
+    return null;
+  }
   return (
     <div>
       <h3 className="text-sm font-semibold">{info.label}</h3>
@@ -148,11 +150,7 @@ function FieldChart({ table, info, days }: { table: Table; info: ValueColumn; da
         {data.duplicates > 0 && `, ${formatAmount(data.duplicates, "duplicate")} left out`}
         {data.outside > 0 && `, ${formatAmount(data.outside, "value")} far outside the drawn range`}
       </p>
-      {data.count === 0 ? (
-        <EmptyState>No value of this field has a usable time.</EmptyState>
-      ) : (
-        <Chart label={`${info.label} over time`} option={chart} height={220} />
-      )}
+      <Chart label={`${info.label} over time`} option={chart} height={220} />
     </div>
   );
 }
@@ -167,6 +165,9 @@ export function Timeline({ fields, table }: TimelineProps) {
   const columns = useMemo(() => valueColumns(fields, table), [fields, table]);
   const [range, setRange] = useState("all");
   const days = range === "all" ? null : Number(range);
+  if (columns.length === 0) {
+    return null;
+  }
   return (
     <Panel
       title="Health timeline"
@@ -175,18 +176,12 @@ export function Timeline({ fields, table }: TimelineProps) {
         <Choice label="Period" options={RANGES} values={[range]} onChange={(values) => setRange(values[0])} single />
       }
     >
-      {columns.length === 0 ? (
-        <EmptyState>This result has no decoded values.</EmptyState>
-      ) : (
-        <>
-          <LightLegend />
-          <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
-            {columns.map((info) => (
-              <FieldChart key={info.column} table={table} info={info} days={days} />
-            ))}
-          </div>
-        </>
-      )}
+      <LightLegend />
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+        {columns.map((info) => (
+          <FieldChart key={info.column} table={table} info={info} days={days} />
+        ))}
+      </div>
     </Panel>
   );
 }

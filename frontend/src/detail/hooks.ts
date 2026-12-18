@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { startDecode } from "../shared/api";
 import { POLL_MS } from "../shared/hooks";
 import { getDetail } from "./api";
-import type { Detail } from "./api";
+import type { Detail, Source } from "./api";
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
@@ -61,7 +61,7 @@ export interface DetailHook {
  * call does not stop the asking: during a deployment the server is away for
  * a moment while the run goes on.
  */
-export function useDetail(norad: number): DetailHook {
+export function useDetail(norad: number, source: Source | null): DetailHook {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   // What the timer reads. It must see the newest answer without being set
@@ -70,7 +70,7 @@ export function useDetail(norad: number): DetailHook {
 
   const ask = useCallback(
     (signal?: AbortSignal) => {
-      getDetail(norad, signal).then(
+      getDetail(norad, source, signal).then(
         (next) => {
           keepAsking.current = next.status.state === "running";
           setDetail(next);
@@ -83,13 +83,16 @@ export function useDetail(norad: number): DetailHook {
         },
       );
     },
-    [norad],
+    [norad, source],
   );
+
+  // Another satellite starts with an empty page. Another pick of the result
+  // keeps the page as it is until the new answer is there.
+  useEffect(() => setDetail(null), [norad]);
 
   useEffect(() => {
     const controller = new AbortController();
     keepAsking.current = true;
-    setDetail(null);
     setError(null);
     ask(controller.signal);
     const timer = setInterval(() => {

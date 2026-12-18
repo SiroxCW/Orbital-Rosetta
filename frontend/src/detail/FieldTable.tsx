@@ -1,4 +1,3 @@
-import { EmptyState } from "../shared/EmptyState";
 import { Table, Td, Th, Tr } from "../shared/Table";
 import type { Field } from "./api";
 import { Confidence } from "./Confidence";
@@ -16,11 +15,8 @@ export function fieldPosition(field: Field): string {
   return `${field.type}, ${offset} in ${field.record}`;
 }
 
-/** Every field the pipeline found, each with the reason why it is believed. */
+/** Every field of the result, each with the reason why it is believed. */
 export function FieldTable({ fields }: { fields: Field[] }) {
-  if (fields.length === 0) {
-    return <EmptyState>No field was identified so far.</EmptyState>;
-  }
   return (
     <Table>
       <thead>
