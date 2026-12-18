@@ -23,7 +23,7 @@ Turn raw satellite telemetry that has no decoder into readable values and a reus
 - A list of identified fields: name, position in the message, unit, conversion formula
 - A confidence level and the evidence for each field
 - Decoded telemetry for all recorded messages
-- A health timeline, and a reboot map where the satellite reports its uptime
+- Charts of the evidence, a health timeline, an orbit replay and a magnetic map
 - A decoder file in Kaitai Struct format, the format SatNOGS uses, tested against all messages
 - A visible log of the agent's reasoning
 
@@ -64,7 +64,24 @@ Steps 5 to 8 repeat until no new fields are found.
 
 Battery voltage, state of charge, temperatures and other health values over time for one satellite, including its last period before it went silent or left orbit. This is the view a team needs to find out how a satellite aged and why it failed.
 
-### Reboot map
+### Orbit replay
+
+A flat world map that shows where the satellite was at the moment each message was received. A slider and a Play button go through the messages in the order they arrived.
+
+- The positions are calculated from the orbit history, with the orbit record closest in time for each message. They are not measured.
+- The messages of the 30 minutes before the chosen moment are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow.
+- The night side of the Earth is shaded for the chosen moment. This is night on the ground. It is not the satellite's shadow: at its height the satellite is still in sunlight some way into the night side.
+- Messages whose receive time does not fit the orbit are left out, and the view says how many.
+
+### Magnetic map
+
+Two world maps side by side. The first shows the strength of Earth's magnetic field that the IGRF model gives for the place of every message. The second shows a decoded value of your choice at the same places.
+
+- The first map is a model value, not a measurement.
+- A reading of the field's strength shows the same pattern as the model. The two maps have separate colour scales, because a raw reading is not in nanotesla.
+- The second map uses live records with a checked receive time only. A stored record was measured somewhere else than where it was received.
+
+### Reboot map (planned, not built yet)
 
 A world map with one dot for every restart of the satellite's onboard computer, placed where the satellite was at that moment.
 
@@ -91,13 +108,17 @@ The agent runs on Grok.
 
 ## What the user sees
 
-1. **Raw view:** the hex messages, with identified fields highlighted in colour.
-2. **Field table:** name, current value, unit, confidence, and the reason for the label.
-3. **Proof charts:** each field over time with shadow periods shaded, so the match is visible at a glance.
-4. **Health timeline:** the satellite's condition over time.
-5. **Reboot map:** where the onboard computer restarted, when the data allows it.
-6. **Decoder download:** ready to submit to SatNOGS.
-7. **Agent log:** hypotheses tried, accepted and rejected.
+1. **Progress:** while a satellite is being decoded, the current step and the fields found so far.
+2. **Field table:** name, position in the message, unit, formula, confidence and the evidence for the label, marked as independent or not.
+3. **One message, decoded:** a message as hex, exactly as it was received, next to the values read from it. The bytes of a field are not highlighted yet. The table says where each field stands.
+4. **Proof charts:** values that add up to another value in the same record, and a value in sunlight against the same value in Earth's shadow. A chart warns when the pipeline marks the evidence of a field as not fully independent.
+5. **Health timeline:** every decoded value over time, coloured by the satellite's lighting.
+6. **Orbit replay:** where the satellite was for each message, with day and night.
+7. **Magnetic map:** the model of Earth's magnetic field next to a decoded value.
+8. **Report and agent log:** what was found, what stayed unknown, and the hypotheses tried, accepted and rejected.
+9. **Decoder download:** a Kaitai Struct file, the format SatNOGS uses.
+
+Where there is no data, a view says "No data" and why. The reboot map is not built yet.
 
 ## Trust and validation
 
@@ -132,7 +153,7 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 
 **We claim**
 - Orbital Rosetta can help teams and researchers understand how a small satellite behaved in orbit and why it failed, by making health data readable that had no decoder.
-- Where a satellite reports its uptime, it can show where restarts happened.
+- Where a satellite reports its uptime, the planned reboot map can show where restarts happened. It is not built yet.
 - It is a tool for science, not a scientific result.
 
 **Why this kind of data matters**
@@ -148,6 +169,8 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 - That it works on commercial or encrypted satellites.
 - That restarts are caused by radiation.
 - That the reboot map measures the radiation belt. It shows where restarts happened.
+- That the magnetic map measures Earth's magnetic field. Its first map shows a model value.
+- That the shading in the orbit replay is the satellite's shadow. It is night on the ground.
 - That the fields it identifies are confirmed. Only the satellite's team can confirm them.
 
 ## Limits
