@@ -120,7 +120,11 @@ The agent runs on Grok.
 
 Where there is no data, a view says "No data" and why. The reboot map is not built yet.
 
-A satellite for which the pipeline has not finished a run can show a result that was made by hand before the build. The page then says at the top that it is a manual test and when it was made. The start page marks it as a manual test too and does not count it as decoded by Orbital Rosetta. For SamSat-Ionosphere (61784) this is a manual test from 16 December 2026.
+A satellite for which the pipeline has no decoded result can show a result that was made by hand before the build. The page says that it is a manual test and when it was made. When a run of the app is going on, has failed or found nothing to decode, the status of that run stands at the top, with the run's own agent log, and the manual test stays below it. The start page marks the manual test too and does not count it as decoded by Orbital Rosetta. For SamSat-Ionosphere (61784) this is a manual test from 16 December 2026.
+
+When the feasibility check finds nothing to decode, that is shown as a result and not as a failure: the headline "Nothing to decode", the reason the pipeline gave, and three of the satellite's messages read as text (one character per byte, a dot for a byte that is not printable).
+
+The charts draw the bulk of the values. A few values far outside are counted and named in the text of the chart, but not drawn, so that they do not squeeze everything else into one line.
 
 ## Trust and validation
 

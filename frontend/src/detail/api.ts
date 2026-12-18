@@ -42,6 +42,8 @@ export interface Detail {
     log: boolean;
     report: boolean;
     decoder: boolean;
+    /** The app's own run has a log, while the result shown is one made by hand. */
+    run_log: boolean;
   };
 }
 
@@ -84,7 +86,29 @@ export function getFrame(norad: number, row: number, signal?: AbortSignal): Prom
   return call("GET", `/satellites/${norad}/frames/${row}`, signal);
 }
 
-export async function getText(norad: number, what: "log" | "report", signal?: AbortSignal): Promise<string> {
+/** A message read as text: one character per byte, "·" for a byte that is not printable. */
+export interface ExampleMessage {
+  row: number;
+  received: string;
+  observer: string;
+  byte_count: number;
+  text: string;
+}
+
+export interface Examples {
+  /** How many messages the satellite has in all. */
+  message_count: number;
+  messages: ExampleMessage[];
+}
+
+export function getExamples(norad: number, signal?: AbortSignal): Promise<Examples> {
+  return call("GET", `/satellites/${norad}/examples`, signal);
+}
+
+/** "log" and "report" belong to the result that is shown, "run-log" to the app's own run. */
+export type TextKind = "log" | "report" | "run-log";
+
+export async function getText(norad: number, what: TextKind, signal?: AbortSignal): Promise<string> {
   const answer = await call<{ text: string }>("GET", `/satellites/${norad}/${what}`, signal);
   return answer.text;
 }
