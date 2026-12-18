@@ -4,13 +4,21 @@ Run from the repository root:
     uv run uvicorn backend.api.main:app --reload --port 8010
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+from backend.api import detail
+from backend.api.errors import ApiError
+from backend.api.runs import Runs, start_shortlist_if_needed
+from backend.api.satellites import current_status, on_shortlist, satellites_answer
+from backend.api.settings import Settings
+from backend.check.checks import schema_problems
 
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
@@ -20,8 +28,80 @@ def error_response(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"error": message})
 
 
-def build_api_router() -> APIRouter:
+def checked(answer: dict[str, Any], schema_name: str) -> dict[str, Any]:
+    """The start page relies on the shape, so no answer leaves without this check."""
+    problems = schema_problems(answer, schema_name)
+    if problems:
+        raise ApiError(500, f"The answer breaks the contract ({schema_name}): {problems[0]}")
+    return answer
+
+
+def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     router = APIRouter(prefix="/api")
+
+    def status_of(norad: int) -> dict[str, Any]:
+        return checked(current_status(settings, runs, norad), "status.schema.json")
+
+    def start(norad_text: str, mode: str) -> JSONResponse:
+        norad = on_shortlist(settings, norad_text)
+        started = runs.start(norad, mode)
+        if started is None:
+            # A run is already active. No second one is started.
+            return JSONResponse(status_of(norad), status_code=200)
+        return JSONResponse(checked(started, "status.schema.json"), status_code=202)
+
+    # The calls of contracts/README.md, section 5.
+    @router.get("/satellites")
+    def list_satellites() -> dict[str, Any]:
+        return checked(satellites_answer(settings, runs), "api_satellites.schema.json")
+
+    # norad is taken as text: a number FastAPI cannot read would be answered
+    # in FastAPI's own error shape instead of the contract's.
+    @router.get("/satellites/{norad}/status")
+    def satellite_status(norad: str) -> dict[str, Any]:
+        return status_of(on_shortlist(settings, norad))
+
+    @router.post("/satellites/{norad}/check")
+    def start_check(norad: str) -> JSONResponse:
+        return start(norad, "check")
+
+    @router.post("/satellites/{norad}/decode")
+    def start_decode(norad: str) -> JSONResponse:
+        return start(norad, "decode")
+
+    # For the detail view only. Not a contract: see detail.py.
+    @router.get("/satellites/{norad}/detail")
+    def satellite_detail(norad: str) -> dict[str, Any]:
+        return detail.detail_answer(settings, runs, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/decoded")
+    def satellite_decoded(norad: str) -> dict[str, Any]:
+        return detail.decoded_answer(settings, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/orbit")
+    def satellite_orbit(norad: str) -> dict[str, Any]:
+        return detail.orbit_answer(settings, on_shortlist(settings, norad))
+
+    @router.get("/satellites/{norad}/frames/{row}")
+    def satellite_frame(norad: str, row: str) -> dict[str, Any]:
+        return detail.frame_answer(settings, on_shortlist(settings, norad), row)
+
+    @router.get("/satellites/{norad}/log")
+    def satellite_log(norad: str) -> dict[str, Any]:
+        return detail.text_answer(settings, on_shortlist(settings, norad), "log.md")
+
+    @router.get("/satellites/{norad}/report")
+    def satellite_report(norad: str) -> dict[str, Any]:
+        return detail.text_answer(settings, on_shortlist(settings, norad), "report.md")
+
+    @router.get("/satellites/{norad}/decoder")
+    def satellite_decoder(norad: str) -> FileResponse:
+        number = on_shortlist(settings, norad)
+        return FileResponse(
+            detail.decoder_file(settings, number),
+            media_type="text/plain; charset=utf-8",
+            filename=f"decoder-{number}.ksy",
+        )
 
     # Must stay the last route of this router. Without it an unknown API path
     # would fall through to the frontend and answer with a page.
@@ -52,15 +132,36 @@ def frontend_response(dist: Path, path: str) -> Response:
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
-def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
-    app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None)
-    app.include_router(build_api_router())
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.load()
+    runs = Runs(settings)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # Here and not at import, so that importing this module starts nothing.
+        start_shortlist_if_needed(settings)
+        yield
+
+    app = FastAPI(title="Orbital Rosetta", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.runs = runs
+    # The decoded table of a satellite is several megabytes of repeating text.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.include_router(build_api_router(settings, runs))
+
+    @app.exception_handler(ApiError)
+    def api_error(_request: Request, error: ApiError) -> JSONResponse:
+        return error_response(error.status_code, error.message)
+
+    @app.exception_handler(Exception)
+    def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
+        # The server logs the full error. The answer keeps the contract's shape.
+        return error_response(500, f"The server failed: {type(error).__name__}: {error}")
 
     # The folder is looked up on every request, because a deployment swaps it
     # while the server runs.
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str) -> Response:
-        return frontend_response(frontend_dist, path)
+        return frontend_response(settings.frontend_dist, path)
 
     return app
 

@@ -1,7 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { loadShortlist, track, type Entry } from "./satellites";
+
+const Globe = lazy(() => import("./Globe"));
+
+// Keep the shortlist and decode controls usable if WebGL cannot start.
+class GlobeBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) return <p>Globe unavailable. Select a satellite from the list.</p>;
+    return <Suspense fallback={<p role="status">Loading globe…</p>}>{this.props.children}</Suspense>;
+  }
+}
 
 const labels = {
   not_checked: "Not checked",
@@ -122,11 +138,11 @@ export function StartPage() {
 
   const current = entries.find((entry) => entry.norad === selected);
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       <Counters entries={entries} />
       {illustrative && <p role="status">Live shortlist unavailable. Showing illustrative example data.</p>}
-      <div className="grid items-start gap-6 border-t border-neutral-200 pt-6 md:grid-cols-2">
-        <section>
+      <div className="grid items-start gap-6 border-t border-neutral-200 pt-6 md:grid-cols-2 lg:grid-cols-[1fr_1.35fr_1fr]">
+        <section className="min-w-0 md:row-span-2">
           <h1 className="mb-3 text-2xl font-semibold">Satellites</h1>
           {!entries.length && <p role="status">Loading shortlist…</p>}
           <ul className="space-y-2">
@@ -147,7 +163,16 @@ export function StartPage() {
             ))}
           </ul>
         </section>
-        {current && <SatelliteCard entry={current} decode={() => follow(current, true)} />}
+        {current && (
+          <>
+            <div className="order-first min-w-0 md:order-none">
+              <GlobeBoundary>
+                <Globe satellites={entries} selected={current.norad} select={select} />
+              </GlobeBoundary>
+            </div>
+            <SatelliteCard entry={current} decode={() => follow(current, true)} />
+          </>
+        )}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ that the file keeps the contract.
 """
 
 import csv
+import functools
 import io
 import json
 import math
@@ -154,9 +155,15 @@ def read_json(path: Path) -> tuple[Any, list[str]]:
         return None, [f"is not valid JSON: {error}"]
 
 
-def schema_problems(value: Any, schema_name: str) -> list[str]:
+@functools.cache
+def validator(schema_name: str) -> Draft202012Validator:
+    # The API validates several answers per second, so each schema is read once.
     schema = json.loads((SCHEMA_DIR / schema_name).read_text(encoding="utf-8"))
-    errors = sorted(Draft202012Validator(schema).iter_errors(value), key=lambda e: list(e.absolute_path))
+    return Draft202012Validator(schema)
+
+
+def schema_problems(value: Any, schema_name: str) -> list[str]:
+    errors = sorted(validator(schema_name).iter_errors(value), key=lambda e: list(e.absolute_path))
     return [f"{error.json_path}: {error.message}" for error in errors]
 
 
@@ -347,6 +354,11 @@ def status_problems(path: Path, norad: int) -> list[str]:
     status, problems = read_checked_json(path, "status.schema.json")
     if problems:
         return problems
+    return status_rule_problems(status, norad)
+
+
+def status_rule_problems(status: dict[str, Any], norad: int) -> list[str]:
+    """The rules for a status that the schema cannot express."""
     problems = norad_problems(status, norad)
     if status["state"] == "not_checked":
         problems.append("state not_checked is never written: it means that there is no status.json")

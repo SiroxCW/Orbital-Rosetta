@@ -1,0 +1,186 @@
+"""What the detail view of one satellite needs beyond the contract calls.
+
+These answers are internal to the API and the detail view (contracts/README.md,
+section 5, last point). Nobody else may rely on their shape.
+"""
+
+import csv
+import io
+import math
+from collections.abc import Callable
+from datetime import UTC
+from pathlib import Path
+from typing import Any
+
+from backend.api.errors import ApiError
+from backend.api.runs import Runs
+from backend.api.satellites import list_entry, read_own_json, read_satellite, shortlist_entries
+from backend.api.settings import Settings
+from backend.api.sun import subsolar_point
+from backend.check.checks import csv_time
+
+Column = list[float | int | str | None]
+Table = dict[str, Column]
+
+# Parsed files, kept as long as the file on disk does not change. A decoded.csv
+# of 25,000 rows takes about a second to parse and the page asks for it often.
+_cache: dict[Path, tuple[tuple[int, int], Any]] = {}
+
+
+def cached(path: Path, load: Callable[[Path], Any]) -> Any:
+    stat = path.stat()
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    hit = _cache.get(path)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    value = load(path)
+    _cache[path] = (stamp, value)
+    return value
+
+
+def data_file(settings: Settings, norad: int, name: str) -> Path:
+    return settings.data_dir / str(norad) / name
+
+
+def result_file(settings: Settings, norad: int, name: str) -> Path:
+    return settings.results_dir / str(norad) / name
+
+
+def existing(path: Path, shown: str) -> Path:
+    if not path.is_file():
+        raise ApiError(404, f"There is no {shown} for this satellite yet.")
+    return path
+
+
+# --- tables ------------------------------------------------------------------
+
+
+def typed_column(cells: list[str]) -> Column:
+    """Numbers where every filled cell is a number, otherwise text. An empty
+    cell means "no value" (contracts/README.md, section 2)."""
+    numbers: Column = []
+    for cell in cells:
+        if cell == "":
+            numbers.append(None)
+            continue
+        try:
+            value = float(cell)
+        except ValueError:
+            return [cell or None for cell in cells]
+        if not math.isfinite(value):
+            return [cell or None for cell in cells]
+        numbers.append(int(value) if value.is_integer() else value)
+    return numbers
+
+
+def read_table(path: Path) -> Table:
+    """A CSV file with a header row, as one list per column."""
+    text = path.read_text(encoding="utf-8")
+    rows = list(csv.reader(io.StringIO(text, newline="")))
+    if not rows:
+        raise ApiError(500, f"{path.name} is empty: it has no header row.")
+    header, body = rows[0], rows[1:]
+    for number, row in enumerate(body, start=2):
+        if len(row) != len(header):
+            raise ApiError(500, f"{path.name}, line {number}: {len(row)} cells, the header has {len(header)}.")
+    return {name: typed_column([row[index] for row in body]) for index, name in enumerate(header)}
+
+
+def table_answer(path: Path) -> dict[str, Any]:
+    table: Table = cached(path, read_table)
+    row_count = len(next(iter(table.values()))) if table else 0
+    return {"row_count": row_count, "columns": table}
+
+
+def decoded_answer(settings: Settings, norad: int) -> dict[str, Any]:
+    return table_answer(existing(result_file(settings, norad, "decoded.csv"), "decoded.csv"))
+
+
+def sun_positions(path: Path, times: Column) -> dict[str, list[float]]:
+    """Where the sun stood over the Earth at each receive time."""
+    latitudes: list[float] = []
+    longitudes: list[float] = []
+    for row, text in enumerate(times):
+        moment = csv_time(text) if isinstance(text, str) else None
+        if moment is None:
+            raise ApiError(500, f"{path.name}, row {row}: frame_utc {text!r} is not a UTC time.")
+        latitude, longitude = subsolar_point(moment.replace(tzinfo=UTC))
+        latitudes.append(round(latitude, 2))
+        longitudes.append(round(longitude, 2))
+    return {"lat": latitudes, "lon": longitudes}
+
+
+def read_orbit(path: Path) -> dict[str, Any]:
+    table = read_table(path)
+    if "frame_utc" not in table:
+        raise ApiError(500, f"{path.name} has no column frame_utc.")
+    times = table["frame_utc"]
+    return {"row_count": len(times), "columns": table, "sun": sun_positions(path, times)}
+
+
+def orbit_answer(settings: Settings, norad: int) -> dict[str, Any]:
+    """orbit_context.csv, and for the day and night shading the sun's position per row."""
+    path = existing(data_file(settings, norad, "orbit_context.csv"), "orbit_context.csv")
+    return cached(path, read_orbit)
+
+
+# --- single messages ---------------------------------------------------------
+
+
+def read_frame_lines(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def frame_answer(settings: Settings, norad: int, row_text: str) -> dict[str, Any]:
+    """One message as it was received: row `row` of frames.csv."""
+    path = existing(data_file(settings, norad, "frames.csv"), "frames.csv")
+    lines: list[str] = cached(path, read_frame_lines)
+    if not (row_text.isascii() and row_text.isdigit()) or int(row_text) >= len(lines):
+        raise ApiError(404, f"frames.csv has no row {row_text}. It has {len(lines)} rows, counted from 0.")
+    parts = lines[int(row_text)].split("|")
+    if len(parts) != 4:
+        raise ApiError(500, f"frames.csv, row {row_text}: {len(parts)} parts instead of 4.")
+    return {
+        "row": int(row_text),
+        "received": parts[0],
+        "hex": parts[1],
+        "observation_id": parts[2] or None,
+        "observer": parts[3],
+    }
+
+
+# --- texts and files ---------------------------------------------------------
+
+
+def text_answer(settings: Settings, norad: int, name: str) -> dict[str, Any]:
+    path = existing(result_file(settings, norad, name), name)
+    return {"text": path.read_text(encoding="utf-8")}
+
+
+def decoder_file(settings: Settings, norad: int) -> Path:
+    return existing(result_file(settings, norad, "decoder.ksy"), "decoder.ksy")
+
+
+# --- the overview ------------------------------------------------------------
+
+
+def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
+    """The small things in one answer: the page asks for it every 2 seconds
+    while a run goes on, so the fields appear as the pipeline finds them."""
+    satellite = read_satellite(settings, runs, norad)
+    shown = f"results/{norad}/fields.json"
+    fields, fields_problem = read_own_json(result_file(settings, norad, "fields.json"), "fields.schema.json", shown, norad)
+    return {
+        "satellite": list_entry(norad, satellite, shortlist_entries(settings).get(norad)),
+        "status": satellite.status,
+        "fields": fields,
+        "fields_problem": fields_problem,
+        "has": {
+            "frames": data_file(settings, norad, "frames.csv").is_file(),
+            "orbit": data_file(settings, norad, "orbit_context.csv").is_file(),
+            "decoded": result_file(settings, norad, "decoded.csv").is_file(),
+            "log": result_file(settings, norad, "log.md").is_file(),
+            "report": result_file(settings, norad, "report.md").is_file(),
+            "decoder": result_file(settings, norad, "decoder.ksy").is_file(),
+        },
+    }

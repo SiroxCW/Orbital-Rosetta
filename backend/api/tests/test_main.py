@@ -1,27 +1,14 @@
 """The frame of the web server: pages from the built frontend, API under /api."""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.main import app, create_app
-
-INDEX_HTML = "<!doctype html><title>test page</title>"
-
-
-@pytest.fixture
-def dist(tmp_path: Path) -> Path:
-    folder = tmp_path / "dist"
-    (folder / "assets").mkdir(parents=True)
-    (folder / "index.html").write_text(INDEX_HTML, encoding="utf-8")
-    (folder / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
-    return folder
-
-
-@pytest.fixture
-def client(dist: Path) -> TestClient:
-    return TestClient(create_app(dist))
+from backend.api.settings import Settings
+from backend.api.tests.conftest import INDEX_HTML, write
 
 
 def test_the_deployed_object_is_called_app() -> None:
@@ -53,7 +40,7 @@ def test_missing_file_is_404_and_not_the_page(client: TestClient) -> None:
 
 
 def test_files_outside_the_built_folder_are_not_served(dist: Path, client: TestClient) -> None:
-    (dist.parent / "secret.txt").write_text("secret", encoding="utf-8")
+    write(dist.parent / "secret.txt", "secret")
     answer = client.get("/%2e%2e/secret.txt")
     assert answer.status_code == 404
     assert "secret" not in answer.text.replace("secret.txt", "")
@@ -73,7 +60,8 @@ def test_bare_api_address_is_not_a_page(client: TestClient) -> None:
     assert "error" in answer.json()
 
 
-def test_without_a_built_frontend_the_reason_is_stated(tmp_path: Path) -> None:
-    answer = TestClient(create_app(tmp_path / "nothing")).get("/")
+def test_without_a_built_frontend_the_reason_is_stated(settings: Settings, tmp_path: Path) -> None:
+    unbuilt = dataclasses.replace(settings, frontend_dist=tmp_path / "nothing")
+    answer = TestClient(create_app(unbuilt)).get("/")
     assert answer.status_code == 503
     assert "npm run build" in answer.text

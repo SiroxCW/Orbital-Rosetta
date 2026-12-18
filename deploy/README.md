@@ -86,7 +86,13 @@ Do all of this as the user that should run the app.
 systemctl --user status orbital-rosetta          # is it running?
 journalctl --user -u orbital-rosetta -f          # live log
 git -C ~/services/Orbital-Rosetta/app log -1 --oneline    # which commit is live?
+tail -f ~/services/Orbital-Rosetta/shared/results/.runs/61784.log    # what the commands of a run printed
 ```
+
+The log of a run holds the whole output of download, orbit and pipeline
+for that satellite. `shortlist.log` in the same folder is the output of the
+shortlist command, which the app starts when `data/shortlist.json` is
+missing or does not fit `satellites.json`.
 
 To deploy again without a new commit: on GitHub open Actions, "Deploy main",
 "Run workflow".
