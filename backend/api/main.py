@@ -70,13 +70,14 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
         return start(norad, "decode")
 
     # For the detail view only. Not a contract: see detail.py.
+    # `source` is the result the reader picked: "pipeline" or "reference".
     @router.get("/satellites/{norad}/detail")
-    def satellite_detail(norad: str) -> dict[str, Any]:
-        return detail.detail_answer(settings, runs, on_shortlist(settings, norad))
+    def satellite_detail(norad: str, source: str | None = None) -> dict[str, Any]:
+        return detail.detail_answer(settings, runs, on_shortlist(settings, norad), source)
 
     @router.get("/satellites/{norad}/decoded")
-    def satellite_decoded(norad: str) -> dict[str, Any]:
-        return detail.decoded_answer(settings, runs, on_shortlist(settings, norad))
+    def satellite_decoded(norad: str, source: str | None = None) -> dict[str, Any]:
+        return detail.decoded_answer(settings, runs, on_shortlist(settings, norad), source)
 
     @router.get("/satellites/{norad}/orbit")
     def satellite_orbit(norad: str) -> dict[str, Any]:
@@ -87,8 +88,8 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
         return detail.frame_answer(settings, on_shortlist(settings, norad), row)
 
     @router.get("/satellites/{norad}/log")
-    def satellite_log(norad: str) -> dict[str, Any]:
-        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "log.md")
+    def satellite_log(norad: str, source: str | None = None) -> dict[str, Any]:
+        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "log.md", source)
 
     @router.get("/satellites/{norad}/run-log")
     def satellite_run_log(norad: str) -> dict[str, Any]:
@@ -99,14 +100,14 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
         return detail.examples_answer(settings, on_shortlist(settings, norad))
 
     @router.get("/satellites/{norad}/report")
-    def satellite_report(norad: str) -> dict[str, Any]:
-        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "report.md")
+    def satellite_report(norad: str, source: str | None = None) -> dict[str, Any]:
+        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "report.md", source)
 
     @router.get("/satellites/{norad}/decoder")
-    def satellite_decoder(norad: str) -> FileResponse:
+    def satellite_decoder(norad: str, source: str | None = None) -> FileResponse:
         number = on_shortlist(settings, norad)
         return FileResponse(
-            detail.decoder_file(settings, runs, number),
+            detail.decoder_file(settings, runs, number, source),
             media_type="text/plain; charset=utf-8",
             filename=f"decoder-{number}.ksy",
         )

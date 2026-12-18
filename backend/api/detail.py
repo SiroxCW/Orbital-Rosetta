@@ -14,7 +14,7 @@ from typing import Any
 
 from backend.api.errors import ApiError
 from backend.api.runs import Runs
-from backend.api.satellites import list_entry, read_own_json, read_satellite, shortlist_entries
+from backend.api.satellites import Satellite, Source, list_entry, read_own_json, read_satellite, shortlist_entries
 from backend.api.settings import Settings
 from backend.api.sun import subsolar_point
 from backend.check.checks import csv_time
@@ -42,10 +42,36 @@ def data_file(settings: Settings, norad: int, name: str) -> Path:
     return settings.data_dir / str(norad) / name
 
 
-def result_file(settings: Settings, runs: Runs, norad: int, name: str) -> Path:
-    """A result file of the satellite: from the app's own results, or from
-    the result made by hand while the app has no decoded result."""
-    return read_satellite(settings, runs, norad).result_dir(settings) / name
+def source_folder(settings: Settings, norad: int, source: Source) -> Path:
+    folder = settings.reference_dir if source == "reference" else settings.results_dir
+    return folder / str(norad)
+
+
+def sources(settings: Settings, norad: int) -> dict[Source, bool]:
+    """Whose result is there to look at: the pipeline's, and one made by hand."""
+    return {
+        "pipeline": (source_folder(settings, norad, "pipeline") / "fields.json").is_file(),
+        "reference": (source_folder(settings, norad, "reference") / "fields.json").is_file(),
+    }
+
+
+def shown_source(settings: Settings, satellite: Satellite, wanted: str | None) -> Source:
+    """Whose result the detail view shows. The reader may pick either one
+    that is there. Without a pick, or when the pick is not there (a new run
+    removes the old result), it is the one the app shows by itself."""
+    available = sources(settings, satellite.status["norad"])
+    if wanted == "pipeline" and available["pipeline"]:
+        return "pipeline"
+    if wanted == "reference" and available["reference"]:
+        return "reference"
+    return satellite.source
+
+
+def result_file(settings: Settings, runs: Runs, norad: int, name: str, wanted: str | None) -> Path:
+    """A result file of the satellite: from the app's own results or from the
+    result made by hand, whichever is shown."""
+    satellite = read_satellite(settings, runs, norad)
+    return source_folder(settings, norad, shown_source(settings, satellite, wanted)) / name
 
 
 def existing(path: Path, shown: str) -> Path:
@@ -94,8 +120,8 @@ def table_answer(path: Path) -> dict[str, Any]:
     return {"row_count": row_count, "columns": table}
 
 
-def decoded_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
-    return table_answer(existing(result_file(settings, runs, norad, "decoded.csv"), "decoded.csv"))
+def decoded_answer(settings: Settings, runs: Runs, norad: int, wanted: str | None = None) -> dict[str, Any]:
+    return table_answer(existing(result_file(settings, runs, norad, "decoded.csv", wanted), "decoded.csv"))
 
 
 def sun_positions(path: Path, times: Column) -> dict[str, list[float]]:
@@ -218,13 +244,13 @@ def examples_answer(settings: Settings, norad: int) -> dict[str, Any]:
 # --- texts and files ---------------------------------------------------------
 
 
-def text_answer(settings: Settings, runs: Runs, norad: int, name: str) -> dict[str, Any]:
-    path = existing(result_file(settings, runs, norad, name), name)
+def text_answer(settings: Settings, runs: Runs, norad: int, name: str, wanted: str | None = None) -> dict[str, Any]:
+    path = existing(result_file(settings, runs, norad, name, wanted), name)
     return {"text": path.read_text(encoding="utf-8")}
 
 
-def decoder_file(settings: Settings, runs: Runs, norad: int) -> Path:
-    return existing(result_file(settings, runs, norad, "decoder.ksy"), "decoder.ksy")
+def decoder_file(settings: Settings, runs: Runs, norad: int, wanted: str | None = None) -> Path:
+    return existing(result_file(settings, runs, norad, "decoder.ksy", wanted), "decoder.ksy")
 
 
 def run_log_file(settings: Settings, norad: int) -> Path:
@@ -240,18 +266,33 @@ def run_log_answer(settings: Settings, norad: int) -> dict[str, Any]:
 # --- the overview ------------------------------------------------------------
 
 
-def detail_answer(settings: Settings, runs: Runs, norad: int) -> dict[str, Any]:
+def reference_generated(settings: Settings, norad: int) -> str | None:
+    """When the result made by hand was made. None when there is none that can be read."""
+    path = source_folder(settings, norad, "reference") / "fields.json"
+    fields, _problem = read_own_json(path, "fields.schema.json", f"reference/{norad}/fields.json", norad)
+    return None if fields is None else fields["generated"]
+
+
+def detail_answer(settings: Settings, runs: Runs, norad: int, wanted: str | None = None) -> dict[str, Any]:
     """The small things in one answer: the page asks for it every 2 seconds
-    while a run goes on, so the fields appear as the pipeline finds them."""
+    while a run goes on, so the fields appear as the pipeline finds them.
+    `wanted` is the result the reader picked: "pipeline" or "reference"."""
     satellite = read_satellite(settings, runs, norad)
-    results = satellite.result_dir(settings)
-    shown = f"{results.parent.name}/{norad}/fields.json"
-    fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown, norad)
+    shown = shown_source(settings, satellite, wanted)
+    results = source_folder(settings, norad, shown)
+    shown_name = f"{results.parent.name}/{norad}/fields.json"
+    fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown_name, norad)
     # The status above a result made by hand belongs to a run of the app.
-    under_own_status = satellite.source == "reference" and satellite.status["state"] != "decoded"
+    under_own_status = (
+        shown == "reference" and satellite.source == "reference" and satellite.status["state"] != "decoded"
+    )
     return {
         "satellite": list_entry(norad, satellite, shortlist_entries(settings).get(norad)),
         "status": satellite.status,
+        # Whose result `fields` and `has` describe, and what else there is to pick.
+        "shown": shown,
+        "sources": sources(settings, norad),
+        "reference_generated": reference_generated(settings, norad),
         "fields": fields,
         "fields_problem": fields_problem or satellite.reference_problem,
         "has": {

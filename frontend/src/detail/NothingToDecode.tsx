@@ -1,5 +1,4 @@
 import type { Status } from "../shared/api";
-import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc } from "../shared/format";
 import { Panel } from "../shared/Panel";
@@ -33,14 +32,10 @@ export function NothingToDecode({ norad, status, hasMessages }: NothingToDecodeP
         <p className="mt-1 text-xs text-muted">Result of the feasibility check, {formatUtc(status.finished_at_utc)}.</p>
       )}
 
-      <h3 className="mt-6 text-sm font-semibold">Example messages, shown as text</h3>
-      {!hasMessages && <EmptyState>The messages of this satellite are not on disk.</EmptyState>}
       {examples.error !== null && <ErrorNote>{examples.error}</ErrorNote>}
-      {examples.value !== null && examples.value.messages.length === 0 && (
-        <EmptyState>This satellite has no messages.</EmptyState>
-      )}
       {examples.value !== null && examples.value.messages.length > 0 && (
         <>
+          <h3 className="mt-6 text-sm font-semibold">Example messages, shown as text</h3>
           <p className="mt-1 text-xs text-muted">
             {formatCount(examples.value.messages.length)} of its {formatCount(examples.value.message_count)} messages,
             exactly as they were received and spread over the whole time. One character per byte. A byte that is not a

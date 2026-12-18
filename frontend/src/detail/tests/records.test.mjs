@@ -4,7 +4,18 @@ import { createServer } from "vite";
 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
-const { bulkRange, isWithin, roundStep } = await vite.ssrLoadModule("/src/detail/records.ts");
+const { bulkRange, isWithin, meaningIsKnown, roundStep } = await vite.ssrLoadModule("/src/detail/records.ts");
+
+test("a field has a known meaning unless its confidence is none or its name says unknown", () => {
+  const known = (name, confidence) => meaningIsKnown({ name, confidence });
+  assert.equal(known("battery voltage", "high (parts add up)"), true);
+  assert.equal(known("temperature", "low"), true);
+  assert.equal(known("status flags (meaning unknown)", "low"), false);
+  assert.equal(known("cnt1: unknown", "medium"), false);
+  assert.equal(known("byte 12", "none"), false);
+  // The unit may be unknown while the meaning is known: that is said in the confidence, not in the name.
+  assert.equal(known("solar voltage", "medium (unit unknown)"), true);
+});
 
 test("a step is rounded up to 1, 2 or 5 times a power of ten", () => {
   assert.deepEqual([0.03, 1, 1.2, 2, 3, 7, 120].map(roundStep), [0.05, 1, 2, 2, 5, 10, 200]);

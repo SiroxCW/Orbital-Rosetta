@@ -4,14 +4,14 @@ import { Button } from "../shared/Button";
 import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { CHART, tooltipLook } from "../shared/chartTheme";
-import { EmptyState } from "../shared/EmptyState";
 import { formatAmount, formatCount, formatUtc, formatValue, utcMillis } from "../shared/format";
 import { Panel } from "../shared/Panel";
-import type { OrbitTable } from "./api";
+import type { Field, OrbitTable, Table } from "./api";
 import { LightLegend, LIGHTS } from "./Lights";
 import type { LightKey } from "./Lights";
 import { nightOutline } from "./night";
 import { numberAt, textAt, timeIsBad } from "./records";
+import { ReplayPlot } from "./ReplayPlot";
 import { worldLook } from "./worldMap";
 
 /** Messages received in this time before the chosen moment are shown in colour. */
@@ -159,14 +159,20 @@ function option(track: Track, index: number): EChartsOption {
   };
 }
 
-function Replay({ table }: { table: OrbitTable }) {
-  const track = useMemo(() => readTrack(table), [table]);
+interface ReplayProps {
+  track: Track;
+  /** The result that is shown, for the value below the map. Null when there are no decoded values. */
+  fields: Field[] | null;
+  decoded: Table | null;
+}
+
+function Replay({ track, fields, decoded }: ReplayProps) {
   const last = track.count - 1;
   const [chosen, setChosen] = useState(last);
   const [playing, setPlaying] = useState(false);
   // The file can shrink between two loads, for example after a new download.
   const index = Math.min(chosen, last);
-  const chart = useMemo(() => (track.count === 0 ? null : option(track, index)), [track, index]);
+  const chart = useMemo(() => option(track, index), [track, index]);
 
   useEffect(() => {
     if (!playing) {
@@ -184,10 +190,6 @@ function Replay({ table }: { table: OrbitTable }) {
       setPlaying(false);
     }
   }, [playing, index, last]);
-
-  if (chart === null) {
-    return <EmptyState>No message of this satellite has a usable position.</EmptyState>;
-  }
 
   const play = () => {
     if (index >= last) {
@@ -208,6 +210,7 @@ function Replay({ table }: { table: OrbitTable }) {
           aspect={2}
         />
       </div>
+      {fields !== null && decoded !== null && <ReplayPlot fields={fields} table={decoded} time={track.time[index]} />}
       <div className="mt-4 flex flex-wrap items-center gap-4">
         {playing ? (
           <Button onClick={() => setPlaying(false)}>Pause</Button>
@@ -249,25 +252,32 @@ function Replay({ table }: { table: OrbitTable }) {
 }
 
 interface OrbitReplayProps {
-  /** Null while the file is loading. */
+  /** orbit_context.csv. Null while it is loading. */
   table: OrbitTable | null;
-  /** Why there is no table, when there is none and none is loading. */
-  missing: string | null;
+  /** The result that is shown, for the value below the map. Null when there are no decoded values. */
+  fields: Field[] | null;
+  decoded: Table | null;
 }
 
-/** Where the satellite was when each message was received, moment by moment. */
-export function OrbitReplay({ table, missing }: OrbitReplayProps) {
+/**
+ * Where the satellite was when each message was received, moment by moment,
+ * and below the map one decoded value along the same replay. Without a
+ * message that has a usable position there is nothing to show.
+ */
+export function OrbitReplay({ table, fields, decoded }: OrbitReplayProps) {
+  const track = useMemo(() => (table === null ? null : readTrack(table)), [table]);
+  if (track !== null && track.count === 0) {
+    return null;
+  }
   return (
     <Panel
       title="Orbit replay"
       note="Where the satellite was at the moment each message was received, calculated from its orbit records. Move the slider or press Play to go through the messages in the order they arrived."
     >
-      {missing !== null ? (
-        <EmptyState>{missing}</EmptyState>
-      ) : table === null ? (
+      {track === null ? (
         <p className="text-sm text-muted">Loading the positions.</p>
       ) : (
-        <Replay table={table} />
+        <Replay track={track} fields={fields} decoded={decoded} />
       )}
     </Panel>
   );

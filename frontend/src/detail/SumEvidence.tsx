@@ -14,6 +14,11 @@ import type { ValueColumn } from "./records";
 
 /** How far the sum may be from the total and still count as equal: 1 %. */
 const TOLERANCE = 0.01;
+/**
+ * The panel is shown when the parts add up in at least this share of the
+ * records. Below that there is nothing here that proves anything.
+ */
+const HOLDS = 0.9;
 
 interface Fit {
   /** One point per record: the sum of the parts and the total. */
@@ -55,7 +60,7 @@ function share(result: Fit): number {
  * and the other column whose values come closest to their sum. The numbers
  * decide, not the names.
  */
-function startingPick(columns: ValueColumn[], table: Table): { parts: string[]; total: string | null } {
+function startingPick(columns: ValueColumn[], table: Table): { parts: string[]; total: string | null; share: number } {
   const byField = new Map<Field, string[]>();
   for (const { column, field } of columns) {
     byField.set(field, [...(byField.get(field) ?? []), column]);
@@ -75,7 +80,7 @@ function startingPick(columns: ValueColumn[], table: Table): { parts: string[]; 
       }
     }
   }
-  return best === null ? { parts: [], total: null } : { parts: best.parts, total: best.total };
+  return best === null ? { parts: [], total: null, share: 0 } : best;
 }
 
 interface View {
@@ -138,7 +143,10 @@ interface SumEvidenceProps {
   table: Table;
 }
 
-/** The first main proof: values that add up to another value in the same record. */
+/**
+ * The first main proof: values that add up to another value in the same
+ * record. When the result holds no such values, the panel is not shown.
+ */
 export function SumEvidence({ fields, table }: SumEvidenceProps) {
   const columns = useMemo(() => valueColumns(fields, table), [fields, table]);
   const start = useMemo(() => startingPick(columns, table), [columns, table]);
@@ -156,49 +164,55 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
   const shownFields = [...new Set(columns.filter(({ column }) => picked.has(column)).map(({ field }) => field))];
   const choices = columns.map(({ column }) => ({ value: column, label: column }));
 
+  if (start.total === null || start.share < HOLDS) {
+    return null;
+  }
+
   return (
     <Panel
       title="Evidence: parts that add up"
-      note="A battery pack is the sum of its cells. Each dot is one record: the sum of the parts against the total. Dots on the dashed line add up."
+      note={
+        <>
+          <strong className="text-ink">What this proves:</strong> these values are read from the right bytes with the
+          right scale, because a wrong reading would not let the parts add up to the total in record after record.
+        </>
+      }
     >
-      {columns.length < 3 ? (
-        <EmptyState>This result has fewer than three decoded values, so nothing can add up.</EmptyState>
+      {result === null || pickedTotal === null ? (
+        <EmptyState title="Nothing picked">Pick at least two parts and a total.</EmptyState>
+      ) : shown === null ? (
+        <EmptyState title="Nothing to compare">No record holds all of these values.</EmptyState>
       ) : (
         <>
-          <div className="mb-4 space-y-2">
-            <Choice label="Parts" options={choices} values={pickedParts} onChange={setParts} />
-            {pickedTotal !== null && (
-              <Select
-                label="Total"
-                value={pickedTotal}
-                options={choices.filter((choice) => !pickedParts.includes(choice.value))}
-                onChange={setTotal}
-              />
-            )}
-          </div>
-          {result === null || pickedTotal === null ? (
-            <EmptyState title="Nothing picked">Pick at least two parts and a total.</EmptyState>
-          ) : shown === null ? (
-            <EmptyState>No record holds all of these values.</EmptyState>
-          ) : (
-            <>
-              <IndependenceNote fields={shownFields} />
-              <p className="mb-2 text-sm">
-                In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the parts
-                add up to the total within 1 %. Largest difference: {formatValue(result.largestDifference)}. Duplicates
-                are left out.
-                {shown.outside > 0 &&
-                  ` ${formatCount(shown.outside)} ${shown.outside === 1 ? "record lies" : "records lie"} far outside the drawn range and ${shown.outside === 1 ? "is" : "are"} counted, but not drawn.`}
-              </p>
-              <Chart
-                label={`Sum of ${pickedParts.join(" and ")} against ${pickedTotal}, one dot per record`}
-                option={option(shown, `Sum of ${pickedParts.join(" + ")}`, labels.get(pickedTotal) ?? pickedTotal)}
-                height={360}
-              />
-            </>
-          )}
+          <IndependenceNote fields={shownFields} />
+          <p className="mb-2 text-sm">
+            In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the parts add
+            up to the total within 1 %. Each dot is one record, and a dot on the dashed line adds up. Largest
+            difference: {formatValue(result.largestDifference)}. Duplicates are left out.
+            {shown.outside > 0 &&
+              ` ${formatCount(shown.outside)} ${shown.outside === 1 ? "record lies" : "records lie"} far outside the drawn range and ${shown.outside === 1 ? "is" : "are"} counted, but not drawn.`}
+          </p>
+          <Chart
+            label={`Sum of ${pickedParts.join(" and ")} against ${pickedTotal}, one dot per record`}
+            option={option(shown, `Sum of ${pickedParts.join(" + ")}`, labels.get(pickedTotal) ?? pickedTotal)}
+            height={360}
+          />
         </>
       )}
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-muted hover:text-ink">Try other values</summary>
+        <div className="mt-3 space-y-2">
+          <Choice label="Parts" options={choices} values={pickedParts} onChange={setParts} />
+          {pickedTotal !== null && (
+            <Select
+              label="Total"
+              value={pickedTotal}
+              options={choices.filter((choice) => !pickedParts.includes(choice.value))}
+              onChange={setTotal}
+            />
+          )}
+        </div>
+      </details>
     </Panel>
   );
 }
