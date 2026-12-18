@@ -194,11 +194,29 @@ def test_token_in_an_error_line_does_not_reach_the_status(settings: Settings, mo
     assert "sk-test-123456" not in log_path(settings.results_dir, str(NORAD)).read_text(encoding="utf-8")
 
 
+def test_chain_stopped_with_ctrl_c_does_not_leave_running_behind(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(_chain: object) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("backend.api.chain.run_stages", interrupted)
+    write_status(settings.results_dir, make_status(NORAD, "running", stage="pipeline", started_at_utc=STARTED))
+    with pytest.raises(KeyboardInterrupt):
+        run(settings)
+    assert_failed(settings, "The run was stopped from outside before it finished.")
+    assert not lock_is_held(settings.results_dir, NORAD)
+    assert_contract_is_kept(settings)
+
+
 def test_tokens_are_read_from_config_json(tmp_path: Path) -> None:
     config = tmp_path / "config.json"
     assert read_secrets(config) == []
     write(config, json.dumps({"satnogs": "token-a", "grok": "token-b", "grok_model": "some-model"}))
     assert read_secrets(config) == ["token-a", "token-b"]
+    # The key of the second model provider is a token too.
+    write(config, json.dumps({"provider": "claude", "claude": "token-c", "claude_model": "some-model"}))
+    assert read_secrets(config) == ["token-c"]
     assert hide_secrets("a token-a b token-b some-model", ["token-a", "token-b"]) == "a [hidden] b [hidden] some-model"
 
 
