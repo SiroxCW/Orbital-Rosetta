@@ -17,6 +17,10 @@ class Settings:
     data_dir: Path
     results_dir: Path
     frontend_dist: Path
+    # The commands of the chain are started as python -m <package>.fetch and
+    # so on. The tests put stand-ins here, so they never run another
+    # person's code.
+    command_package: str = "backend"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -28,4 +32,5 @@ class Settings:
             data_dir=from_environment("ROSETTA_DATA_DIR", REPO_ROOT / "data"),
             results_dir=from_environment("ROSETTA_RESULTS_DIR", REPO_ROOT / "results"),
             frontend_dist=REPO_ROOT / "frontend" / "dist",
+            command_package=os.environ.get("ROSETTA_COMMAND_PACKAGE") or "backend",
         )

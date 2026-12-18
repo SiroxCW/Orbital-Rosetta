@@ -37,6 +37,7 @@ def settings(tmp_path: Path, dist: Path) -> Settings:
         data_dir=copy / "data",
         results_dir=copy / "results",
         frontend_dist=dist,
+        command_package="backend.api.tests.commands",
     )
 
 

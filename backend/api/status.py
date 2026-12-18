@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from backend.check.checks import schema_problems, status_rule_problems
+from backend.check.checks import read_checked_json, schema_problems, status_rule_problems
 
 Status = dict[str, Any]
 
@@ -58,3 +58,15 @@ def write_status(results_dir: Path, status: Status) -> None:
     if problems:
         raise ValueError(f"This status breaks the contract and was not written: {problems[0]}")
     write_in_one_step(status_path(results_dir, status["norad"]), json.dumps(status, indent=2) + "\n")
+
+
+def read_status(results_dir: Path, norad: int) -> tuple[Status | None, str | None]:
+    """What status.json says, or the reason why it cannot be used. No file means not_checked."""
+    path = status_path(results_dir, norad)
+    if not path.is_file():
+        return make_status(norad, "not_checked"), None
+    status, problems = read_checked_json(path, "status.schema.json")
+    problems = problems or status_rule_problems(status, norad)
+    if problems:
+        return None, f"The file results/{norad}/status.json breaks the contract: {problems[0]}"
+    return status, None
