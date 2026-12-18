@@ -174,6 +174,13 @@ export function groundPoint([longitude, latitude]: [number, number]): [number, n
   return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
 }
 
+/** A marker may move within a short reception interval, never across a pass gap. */
+export function replayMotion(track: Pick<Track, "time" | "position">, index: number, next: number, duration: number) {
+  const gap = track.time[next] - track.time[index];
+  if (gap <= 0 || gap > 120_000) return undefined;
+  return { next: groundPoint(track.position[next]), duration };
+}
+
 function Replay({ track, fields, decoded, norad }: ReplayProps) {
   const last = track.count - 1;
   const [chosen, setChosen] = useState(0);
@@ -185,6 +192,12 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
   const index = Math.min(chosen, last);
   const byFrame = useMemo(() => new Map(track.row.map((frame, i) => [frame, i])), [track]);
   const chart = useMemo(() => map ? option(track, index) : null, [map, track, index]);
+  const step = Math.max(1, Math.ceil(track.count / REPLAY_TICKS));
+  const duration = Math.min(600, Math.max(100, 30_000 / track.count)) / speed;
+  const motion = useMemo(
+    () => playing ? replayMotion(track, index, Math.min(index + step, last), duration) : undefined,
+    [duration, index, last, playing, step, track],
+  );
 
   function seek(at: number) {
     setPlaying(false);
@@ -195,12 +208,11 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
     if (!playing) {
       return;
     }
-    const step = Math.max(1, Math.ceil(track.count / REPLAY_TICKS));
     const timer = window.setInterval(() => {
       setChosen((current) => Math.min(last, Math.min(current, last) + step));
-    }, Math.min(600, Math.max(100, 30_000 / track.count)) / speed);
+    }, duration);
     return () => window.clearInterval(timer);
-  }, [playing, track.count, last, speed]);
+  }, [playing, step, last, duration]);
 
   useEffect(() => {
     if (playing && index >= last) {
@@ -218,7 +230,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
   const height = track.height[index];
 
   return (
-    <section className="grid items-center gap-6 border-y border-line py-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+    <section className="grid items-center gap-6 border-y border-line py-4 min-[940px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
       <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold tracking-tight">Message explorer</h2>
@@ -226,14 +238,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
           FRAME {formatCount(index + 1)} / {formatCount(track.count)}
         </span>
       </div>
-      {fields !== null && decoded !== null && (
-        <ReplayPlot fields={fields} table={decoded} time={track.time[index]} frame={track.row[index]}
-          seekFrame={(row) => {
-            const at = byFrame.get(row);
-            if (at !== undefined) seek(at);
-          }} />
-      )}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="my-3 flex flex-wrap items-center gap-2 [&>button]:px-3 [&>button]:py-1.5">
         <Button disabled={index === 0} onClick={() => seek(index - 1)}>
           Previous
         </Button>
@@ -250,7 +255,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
         <Button onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}>{speed}×</Button>
         <input
           type="range"
-          className="order-last h-8 w-full accent-accent lg:order-none lg:min-w-48 lg:flex-1"
+          className="order-last h-5 w-full accent-accent xl:order-none xl:min-w-32 xl:flex-1"
           min={0}
           max={last}
           value={index}
@@ -260,7 +265,14 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
         />
         <span className="font-mono text-sm sm:ml-auto">{formatUtc(track.timeText[index])}</span>
       </div>
-      <p className="mt-3 text-sm text-muted tabular-nums">
+      {fields !== null && decoded !== null && (
+        <ReplayPlot fields={fields} table={decoded} time={track.time[index]} frame={track.row[index]}
+          seekFrame={(row) => {
+            const at = byFrame.get(row);
+            if (at !== undefined) seek(at);
+          }} />
+      )}
+      <p className="mt-2 text-xs text-muted tabular-nums">
         Row {formatCount(track.row[index])} · {light?.name ?? "Lighting unknown"}
         {height !== null && ` · ${formatValue(height, 0)} km altitude`}
         {track.observer[index] !== null && ` · ${track.observer[index]}`}
@@ -269,7 +281,7 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
         {formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.
       </p>}
       </div>
-      <figure className="min-w-0">
+      <figure className="min-w-0 self-start">
         <div className="flex items-center justify-between gap-3 text-sm">
           <h3 className="font-semibold">Orbit replay</h3>
           <button className="py-2 text-accent-strong" onClick={() => setMap(!map)}>
@@ -283,14 +295,14 @@ function Replay({ track, fields, decoded, norad }: ReplayProps) {
             <p className="text-xs text-muted">Dark areas show night on Earth, not the satellite’s shadow. Grey dots show all messages; colours show the preceding 30 minutes.</p>
           </>
         ) : (
-          <div className="earth-view mx-auto aspect-square max-w-[min(45vh,26rem)]">
+          <div className="earth-view mx-auto aspect-square max-w-[min(52vh,30rem)]">
             <GlobeBoundary>
-              <EarthScene selected={norad} dots={[{ norad, point: groundPoint(track.position[index]) }]} center={center} />
+              <EarthScene selected={norad} dots={[{ norad, point: groundPoint(track.position[index]) }]} center={center} motion={motion} />
             </GlobeBoundary>
           </div>
         )}
         <figcaption className="text-center text-sm text-muted">
-          Estimated ground point at reception<br />
+          {motion ? "Interpolated between receptions" : "Ground point at reception"}<br />
           <span className="font-mono text-ink">{formatValue(track.position[index][1])}° lat · {formatValue(track.position[index][0])}° lon</span>
           {!map && <button className="ml-3 py-2 text-accent-strong" onClick={() => setCenter(center + 1)}>Recenter</button>}
         </figcaption>

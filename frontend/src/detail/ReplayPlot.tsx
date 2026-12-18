@@ -157,11 +157,11 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
 
   return (
     <div className="mt-4">
-      <div role="group" aria-label="Decoded field" className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-5">
+      <div role="group" aria-label="Decoded field" className="grid grid-cols-2 gap-1 sm:grid-cols-5">
         {columns.map((candidate) => (
           <button key={candidate.column} title={candidate.label}
             aria-pressed={candidate.column === column}
-            className="min-w-0 rounded-md border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:border-accent aria-pressed:bg-accent/10"
+            className="min-w-0 border-b-2 border-line bg-surface px-2 py-2 text-left text-sm hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:border-accent aria-pressed:bg-accent/10"
             onClick={() => setPicked(candidate.column)}>
             <span className="block truncate font-mono text-xs text-accent-strong">{candidate.column}</span>
             <span className="block truncate tabular-nums">{reading(table, records, candidate.column, candidate.field.unit)}</span>
@@ -185,8 +185,10 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
                 className="border-b-2 border-transparent pb-1 text-muted aria-pressed:border-accent aria-pressed:text-ink">{label}</button>
             ))}
           </div>
-          <p>{formula ? <code>{field.formula || "Unknown"}</code> : field.evidence}</p>
-          <p className="mt-1 text-xs text-muted">{formula ? fieldPosition(field) : INDEPENDENT[field.independent]}</p>
+          <p className="max-h-16 overflow-y-auto">{formula ? <code>{field.formula || "Unknown"}</code> : field.evidence}</p>
+          <p className="mt-1 text-xs text-muted" title={INDEPENDENT[field.independent]}>
+            {formula ? fieldPosition(field) : INDEPENDENT[field.independent].split(":")[0]}
+          </p>
         </div>
       </div>
       <div className="relative mt-2 cursor-crosshair touch-pan-y overflow-hidden rounded-md border border-line bg-surface"
@@ -200,7 +202,7 @@ export function ReplayPlot({ fields, table, time, frame, seekFrame }: ReplayPlot
         <Chart
           label={`${info.label} of each live record, with the stretches in Earth's shadow shaded`}
           option={chart}
-          height={160}
+          height={140}
         />
         <div ref={plot} className="pointer-events-none absolute top-[14px] right-[20px] bottom-[28px] left-[60px]">
           <div className="pointer-events-none absolute inset-y-0 w-px bg-ink motion-safe:transition-[left] motion-safe:duration-100"

@@ -59,12 +59,13 @@ function SatelliteDetail({ norad }: { norad: number }) {
   // Texts and tables are loaded again when the run moved on.
   const version = `${status.state} ${status.step} ${status.fields_found} ${status.message} ${fields?.generated}`;
   return (
-    <div className="mission space-y-5">
+    <div className="mission space-y-4">
       <PageHeader
         title={satellite.name}
         subtitle={<Messages detail={detail} />}
         aside={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {fields !== null && <Summary fields={fields} manual={manual} running={!manual && status.state === "running"} />}
             {standsIn && <ManualTestBadge />}
             <StateBadge state={status.state} />
           </div>
@@ -116,7 +117,6 @@ function SatelliteDetail({ norad }: { norad: number }) {
         </Notice>
       )}
       {detail.fields_problem !== null && <ErrorNote>{detail.fields_problem}</ErrorNote>}
-      {fields !== null && <Summary fields={fields} manual={manual} running={!manual && status.state === "running"} />}
       <Result norad={norad} detail={detail} version={version} />
     </div>
   );
@@ -131,12 +131,9 @@ function Messages({ detail }: { detail: Detail }) {
   if (satellite.message_count === null) {
     return <>NORAD {satellite.norad}. No messages downloaded yet.</>;
   }
-  return (
-    <>
-      NORAD {satellite.norad}. {formatCount(satellite.message_count)} messages received from{" "}
-      {formatUtcDay(satellite.first_message_utc)} to {formatUtcDay(satellite.last_message_utc)}.
-    </>
-  );
+  const first = formatUtcDay(satellite.first_message_utc);
+  const last = formatUtcDay(satellite.last_message_utc);
+  return <>NORAD {satellite.norad} · {formatCount(satellite.message_count)} messages · {first}{last !== first && ` – ${last}`}</>;
 }
 
 /** How much was found, in one line. */
@@ -144,14 +141,10 @@ function Summary({ fields, manual, running }: { fields: FieldsFile; manual: bool
   const found = fields.fields.length;
   const known = fields.fields.filter(meaningIsKnown).length;
   return (
-    <p className="text-lg">
-      <strong>{formatCount(found)}</strong> {found === 1 ? "field" : "fields"} found{running && " so far"},{" "}
-      <strong>{formatCount(known)}</strong> with a known meaning.{" "}
-      <span className="text-sm text-muted">
-        {manual ? "Made by hand" : running ? "Last change" : "Result made"}: {formatUtc(fields.generated)}.
-        Well-supported hypotheses until the satellite's team confirms them.
-      </span>
-    </p>
+    <div className="text-sm">
+      <p><strong>{formatCount(known)} / {formatCount(found)}</strong> fields interpreted{running && " so far"}</p>
+      <p className="mt-1 text-xs text-muted">{manual ? "Manual test" : "Unconfirmed hypotheses"} · {formatUtc(fields.generated)}</p>
+    </div>
   );
 }
 
@@ -194,10 +187,10 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
         </div>
       )}
       {list !== null && values !== null && (
-        <>
+        <div className="evidence-grid grid gap-4 min-[940px]:grid-cols-2">
           <SumEvidence key={`sum ${shown}`} fields={list} table={values} />
           <SunlightEvidence key={`sunlight ${shown}`} fields={list} table={values} />
-        </>
+        </div>
       )}
 
       {(hasList || hasOrbit || has.report || has.log || has.decoder) && (
@@ -306,10 +299,7 @@ function Details({ children }: { children: ReactNode }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer rounded-lg border border-line bg-surface px-5 py-4 hover:bg-raised">
         <span className="text-base font-semibold">Details</span>
-        <span className="ml-3 text-sm text-muted">
-          Every field with its evidence, all values over time, the magnetic map, single messages, and the files of the
-          result
-        </span>
+        <span className="ml-3 text-sm text-muted">Fields, messages &amp; files</span>
       </summary>
       {open && <div className="mt-6 space-y-6">{children}</div>}
     </details>

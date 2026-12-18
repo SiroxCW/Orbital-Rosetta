@@ -11,10 +11,11 @@ export function IndependenceNote({ fields }: { fields: Field[] }) {
     return null;
   }
   return (
-    <p className="mb-2 text-sm text-warning">
-      <span aria-hidden="true">▲ </span>
-      Read with care: the result marks the evidence for {marked.map((field) => field.name).join(" and ")} as not
-      fully independent. If this comparison was used to find the field, it is not proof for it.
-    </p>
+    <details className="my-2 text-sm">
+      <summary className="text-warning">Not fully independent · not proof</summary>
+      <p className="mt-1 text-muted">
+        {marked.map((field) => field.name).join(", ")}: evidence used to identify a field cannot also verify it.
+      </p>
+    </details>
   );
 }

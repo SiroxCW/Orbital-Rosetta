@@ -86,15 +86,14 @@ function option(groups: LightSplit, bars: Bars, valueName: string): EChartsOptio
       valueFormatter: (value) => `${formatValue(Number(value), 1)} % of these records`,
     },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
-    // The line between a title and its chart is kept free for the median label.
     grid: [
-      { left: 60, right: 30, top: 46, height: 120 },
-      { left: 60, right: 30, top: 236, height: 120 },
+      { left: 50, right: 16, top: 35, height: 68 },
+      { left: 50, right: 16, top: 143, height: 68 },
     ],
     title: rows.map((row, index) => ({
       text: `${row.name}, ${formatCount(row.values.length)} records`,
-      left: 60,
-      top: index === 0 ? 2 : 192,
+      left: 45,
+      top: index === 0 ? 2 : 110,
       textStyle: { ...CHART_TEXT, color: CHART.ink, fontWeight: 600 as const },
     })),
     xAxis: rows.map((_, index) => ({
@@ -131,7 +130,7 @@ function option(groups: LightSplit, bars: Bars, valueName: string): EChartsOptio
             : {
                 ...referenceLineLook(),
                 data: [{ xAxis: middleBar }],
-                label: { ...CHART_TEXT, formatter: `median ${formatValue(middle)}` },
+                label: { show: false },
               },
       };
     }),
@@ -155,15 +154,14 @@ function Readings({ groups }: { groups: LightSplit }) {
     <p className="mb-2 text-sm">
       {rows.map(({ where, filled, all }, index) => (
         <span key={where}>
-          {index === 0 ? "A value is there in " : " and in "}
+          {index === 0 ? "Readings: " : " · "}
           <strong>
             {formatCount(filled)} of {formatCount(all)}
           </strong>{" "}
-          records {where}
+          {where}
           {all > 0 && ` (${formatValue((100 * filled) / all, 0)} %)`}
         </span>
       ))}
-      . The other records of the same kind have an empty cell: no value.
     </p>
   );
 }
@@ -197,14 +195,7 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
 
   return (
     <Panel
-      title="Evidence: sunlight against shadow"
-      note={
-        <>
-          <strong className="text-ink">What this proves:</strong> this value changes with the sunlight, and the sunlight
-          was calculated from the orbit alone, so the field holds something that follows the sun, and the times of the
-          messages fit the orbit.
-        </>
-      }
+      title="Sunlight vs shadow"
       aside={
         <Select
           label="Value"
@@ -214,7 +205,6 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
         />
       }
     >
-      <IndependenceNote fields={[info.field]} />
       <Readings groups={groups} />
       {groups.sunlit.length === 0 || groups.eclipse.length === 0 ? (
         <EmptyState title="Nothing to compare">
@@ -223,18 +213,28 @@ export function SunlightEvidence({ fields, table }: SunlightEvidenceProps) {
         </EmptyState>
       ) : (
         <>
-          <p className="mb-2 text-sm">
-            Median in sunlight: <strong>{formatValue(median(groups.sunlit) ?? 0)}</strong>. Median in shadow:{" "}
-            <strong>{formatValue(median(groups.eclipse) ?? 0)}</strong>. Live records with a checked receive time only,
-            duplicates left out
-            {groups.penumbra > 0 && `, ${formatCount(groups.penumbra)} records in half shadow not shown`}
-            {outside > 0 && `, ${formatAmount(outside, "far-off value")} counted but not drawn`}.
-          </p>
+          <dl className="mb-3 grid grid-cols-2 gap-2">
+            {["Sunlight", "Shadow"].map((label, i) => (
+              <div key={label} className="border-l-2 border-sunlit pl-3 last:border-eclipse">
+                <dt className="text-xs text-muted">{label} median</dt>
+                <dd className="text-2xl font-medium tracking-tight tabular-nums">
+                  {formatValue(median(i === 0 ? groups.sunlit : groups.eclipse)!)}{" "}
+                  <span className="text-sm text-muted">{info.field.unit}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <IndependenceNote fields={[info.field]} />
           <Chart
             label={`How often each value of ${info.label} occurs in sunlight and in shadow`}
             option={option(groups, bars, info.label)}
-            height={410}
+            height={265}
           />
+          <p className="text-xs text-muted">
+            Checked live records only · Duplicates excluded
+            {groups.penumbra > 0 && ` · ${formatCount(groups.penumbra)} in partial shadow excluded`}
+            {outside > 0 && ` · ${formatAmount(outside, "far-off value")} counted but not drawn`}
+          </p>
         </>
       )}
     </Panel>

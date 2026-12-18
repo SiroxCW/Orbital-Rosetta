@@ -12,7 +12,7 @@ const vite = await createServer({ server: { middlewareMode: true, ws: false, wat
 after(() => vite.close());
 const { filterFields, FieldTable } = await vite.ssrLoadModule("/src/detail/FieldTable.tsx");
 const { DetailNavigation } = await vite.ssrLoadModule("/src/detail/DetailPage.tsx");
-const { groundPoint } = await vite.ssrLoadModule("/src/detail/OrbitReplay.tsx");
+const { groundPoint, replayMotion } = await vite.ssrLoadModule("/src/detail/OrbitReplay.tsx");
 const { indexMessages, messageValue } = await vite.ssrLoadModule("/src/detail/ReplayPlot.tsx");
 const { liveRows } = await vite.ssrLoadModule("/src/detail/sunlight.ts");
 
@@ -21,6 +21,15 @@ test("the replay uses a surface point with north up and east towards negative Z"
   assert.equal(groundPoint([90, 0])[2], -1);
   assert.equal(groundPoint([0, 90])[1], 1);
   assert.ok(Math.abs(Math.hypot(...groundPoint([-122, 48])) - 1) < 1e-12);
+});
+
+test("globe motion crosses the date line but never fills gaps between passes", () => {
+  const track = { time: [0, 48000, 48000, 600000], position: [[179, 0], [-179, 0], [-179, 0], [0, 0]] };
+  const motion = replayMotion(track, 0, 1, 125);
+  assert.equal(motion.duration, 125);
+  assert.ok(motion.next[0] < -0.99);
+  assert.equal(replayMotion(track, 1, 2, 125), undefined);
+  assert.equal(replayMotion(track, 2, 3, 125), undefined);
 });
 
 test("inspect the duplicate without counting it twice or borrowing data for a text beacon", () => {

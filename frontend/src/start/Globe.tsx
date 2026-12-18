@@ -56,25 +56,24 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   const current = dots.find((dot) => dot.norad === selected);
   return (
     <figure className="text-center">
-      <div className="flex flex-wrap justify-between gap-1 text-sm tabular-nums">
-        <span className="text-accent-strong">{live ? "Now" : "Orbit forecast"}</span>
+      <div className="flex flex-wrap justify-between gap-1 font-mono text-xs tabular-nums">
+        <span className="text-accent-strong">{live ? "Estimated now" : "Orbit forecast"}</span>
         <time dateTime={time.toISOString()}>{formatUtc(time.toISOString().slice(0, 19) + "Z")}</time>
       </div>
-      <div className="earth-view mx-auto aspect-square w-full max-w-[min(53vh,34rem)]">
+      <div className="earth-view mx-auto aspect-square w-full max-w-[min(57vh,34rem)]">
         <EarthScene dots={dots} selected={selected} select={select} center={center} track={track} />
       </div>
-      <figcaption className="space-y-3 text-sm text-muted">
+      <figcaption className="space-y-2 text-sm text-muted">
         {current ? (
-          <dl className="grid grid-cols-3 divide-x divide-line border-y border-line py-3 tabular-nums">
-            <div><dt>Latitude</dt><dd className="text-ink">{formatValue(degreesLat(current.latitude))}°</dd></div>
-            <div><dt>Longitude</dt><dd className="text-ink">{formatValue(degreesLong(current.longitude))}°</dd></div>
-            <div><dt>Altitude</dt><dd className="text-ink">{formatCount(Math.round(current.height))} km</dd></div>
+          <dl className="flex flex-wrap justify-center gap-x-5 gap-y-1 tabular-nums">
+            <div className="flex gap-1"><dt>Lat</dt><dd className="text-ink">{formatValue(degreesLat(current.latitude))}°</dd></div>
+            <div className="flex gap-1"><dt>Lon</dt><dd className="text-ink">{formatValue(degreesLong(current.longitude))}°</dd></div>
+            <div className="flex gap-1"><dt>Alt</dt><dd className="text-ink">{formatCount(Math.round(current.height))} km</dd></div>
           </dl>
         ) : <p>No orbit position available for this satellite.</p>}
-        <p className="text-xs">Orbit estimates · Drag to rotate or select a dot</p>
-        <label className="mt-3 block">
+        <label className="block">
           <span className="flex justify-between font-mono text-xs">
-            <span>Forecast · +{Math.floor(minutes)} min {Math.floor((minutes % 1) * 60)} s</span>
+            <span>+{Math.floor(minutes)} min {Math.floor((minutes % 1) * 60)} s</span>
             <span>+{FORECAST_MINUTES} min</span>
           </span>
           <input type="range" min={0} max={FORECAST_MINUTES} step={0.01} value={minutes}

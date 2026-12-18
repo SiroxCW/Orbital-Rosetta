@@ -169,34 +169,32 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
   }
 
   return (
-    <Panel
-      title="Evidence: parts that add up"
-      note={
-        <>
-          <strong className="text-ink">What this proves:</strong> these values are read from the right bytes with the
-          right scale, because a wrong reading would not let the parts add up to the total in record after record.
-        </>
-      }
-    >
+    <Panel title="Do the parts add up?">
       {result === null || pickedTotal === null ? (
         <EmptyState title="Nothing picked">Pick at least two parts and a total.</EmptyState>
       ) : shown === null ? (
         <EmptyState title="Nothing to compare">No record holds all of these values.</EmptyState>
       ) : (
         <>
-          <IndependenceNote fields={shownFields} />
-          <p className="mb-2 text-sm">
-            In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the parts add
-            up to the total within 1 %. Each dot is one record, and a dot on the dashed line adds up. Largest
-            difference: {formatValue(result.largestDifference)}. Duplicates are left out.
-            {shown.outside > 0 &&
-              ` ${formatCount(shown.outside)} ${shown.outside === 1 ? "record lies" : "records lie"} far outside the drawn range and ${shown.outside === 1 ? "is" : "are"} counted, but not drawn.`}
+          <p className="text-sm text-muted">
+            <strong className="mr-2 text-2xl font-medium tracking-tight text-ink tabular-nums">
+              {formatCount(result.equal)} / {formatCount(result.points.length)}
+            </strong>
+            within 1% of the total
           </p>
+          <p className="my-2 font-mono text-sm wrap-anywhere text-accent-strong">
+            {pickedParts.join(" + ")} vs {pickedTotal}
+          </p>
+          <IndependenceNote fields={shownFields} />
           <Chart
             label={`Sum of ${pickedParts.join(" and ")} against ${pickedTotal}, one dot per record`}
             option={option(shown, `Sum of ${pickedParts.join(" + ")}`, labels.get(pickedTotal) ?? pickedTotal)}
-            height={360}
+            height={250}
           />
+          <p className="text-xs text-muted">
+            Dashed line: exact match · Max difference: {formatValue(result.largestDifference)} · Duplicates excluded
+            {shown.outside > 0 && ` · ${formatCount(shown.outside)} outside chart, included in total`}
+          </p>
         </>
       )}
       <details className="mt-3 text-sm">

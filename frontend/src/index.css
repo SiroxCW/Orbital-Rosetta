@@ -93,12 +93,35 @@
   font-weight: 550;
 }
 
+.mission > div:has(> div > h1) {
+  margin-bottom: 0.75rem;
+  align-items: center;
+}
+
+.mission h1 + p {
+  margin-top: .25rem;
+  font-size: .875rem;
+}
+
+.evidence-grid:empty { display: none; }
+.evidence-grid > :only-child { grid-column: 1 / -1; }
+.evidence-grid label { max-width: 100%; }
+.evidence-grid select { min-width: 0; }
+
+@media (min-width: 940px) and (max-height: 760px) {
+  main#content { padding-block: 1rem; }
+  .mission h1 { font-size: 2.25rem; }
+  .mission > div:has(> div > h1) { margin-bottom: .5rem; }
+  .mission + section ul button { padding-block: .5rem; }
+}
+
 .earth-view {
-  background: radial-gradient(circle closest-side, transparent 73%, color-mix(in srgb, var(--color-accent-strong) 44%, transparent) 79%, color-mix(in srgb, var(--color-accent) 12%, transparent) 84%, transparent 100%);
+  background: radial-gradient(circle closest-side, transparent 75%, color-mix(in srgb, var(--color-accent-strong) 50%, transparent) 79%, color-mix(in srgb, var(--color-accent) 9%, transparent) 82%, transparent 99%);
   cursor: grab;
 }
 
 .earth-view:active { cursor: grabbing; }
+.earth-view canvas { cursor: inherit !important; }
 
 @media (prefers-reduced-motion: no-preference) {
   .mission h1, .field-readout {

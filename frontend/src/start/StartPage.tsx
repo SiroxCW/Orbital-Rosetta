@@ -43,7 +43,7 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
 
   return (
     <section className="mission py-3">
-      <p className="mb-3 font-mono text-xs tracking-widest text-accent-strong">SATELLITE / NORAD {norad}</p>
+      <p className="mb-2 font-mono text-xs tracking-widest text-accent-strong">NORAD {norad}</p>
       <PageHeader title={name} />
       <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
         <div className="flex flex-wrap items-center gap-3">
@@ -53,27 +53,12 @@ function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; relo
             <dt className="order-last">messages</dt>
             <dd className="text-ink tabular-nums">{formatCount(message_count)}</dd>
           </dl>
+          {viewable && result && <span className="text-muted">· {formatCount(result.field_count)} fields</span>}
         </div>
-        <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          {viewable && result && (
-            <>
-              <div className="flex gap-2">
-                <dt className="text-muted">Fields</dt>
-                <dd>{formatCount(result.field_count)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted">Source</dt>
-                <dd>{result.source}</dd>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-muted">Generated</dt>
-                <dd><time dateTime={result.generated}>{formatUtc(result.generated)}</time></dd>
-              </div>
-            </>
-          )}
-        </dl>
-        {viewable && satellite.last_message_utc && (
-          <p className="text-sm text-muted">Last reception · {formatUtc(satellite.last_message_utc)}</p>
+        {viewable && result && (
+          <p className="text-xs text-muted">
+            <span className="capitalize">{result.source}</span> · <time dateTime={result.generated}>{formatUtc(result.generated)}</time>
+          </p>
         )}
         {error && <ErrorNote>{error}</ErrorNote>}
         {state === "running" && status && <Progress status={status} />}
@@ -145,7 +130,7 @@ export function StartPage() {
         <div className="contents md:block md:min-w-0 md:space-y-6">
           {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
             next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
-          <Panel title="Shortlist" aside={list && (
+          <Panel title="Satellites" aside={list && (
             <span role="status" className="text-sm tabular-nums text-muted">
               {query && `${formatCount(matches.length)} of `}{formatCount(satellites.length)}
             </span>
@@ -181,9 +166,7 @@ export function StartPage() {
                   >
                     <span className="wrap-anywhere">
                       <span className="block font-semibold">{satellite.name}</span>
-                      <span className="text-xs text-muted">NORAD {satellite.norad}
-                        {satellite.message_count !== null && ` · ${formatCount(satellite.message_count)} messages`}
-                      </span>
+                      <span className="text-xs text-muted">NORAD {satellite.norad}</span>
                     </span>
                     <span className="flex flex-wrap justify-end gap-2">
                       {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
