@@ -36,6 +36,12 @@ def run_check(target: str, data_dir: Path, results_dir: Path) -> subprocess.Comp
     )
 
 
+def write(path: Path, text: str) -> None:
+    # Python on Windows turns "\n" into "\r\n" unless it is told not to, and
+    # the contract allows only "\n".
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
     """A copy of the examples that a test may break."""
@@ -83,7 +89,7 @@ def test_command_fails_when_there_is_nothing_to_check(tmp_path: Path) -> None:
 
 def test_command_fails_and_names_the_broken_file(copy: Path) -> None:
     meta = copy / "data" / "99999" / "meta.json"
-    meta.write_text(meta.read_text().replace('"message_count": 7', '"message_count": 8'))
+    write(meta, meta.read_text(encoding="utf-8").replace('"message_count": 7', '"message_count": 8'))
     done = run_check("99999", copy / "data", copy / "results")
     assert done.returncode == 1
     assert "meta.json" in done.stderr
@@ -105,7 +111,7 @@ def replace_in(file: str, old: str, new: str) -> Callable[[Path], None]:
         path = copy / file
         text = path.read_text(encoding="utf-8")
         assert old in text, f"{old!r} is not in {file}"
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        write(path, text.replace(old, new, 1))
 
     return change
 
@@ -115,7 +121,7 @@ def edit_json(file: str, edit: Callable[[object], None]) -> Callable[[Path], Non
         path = copy / file
         value = json.loads(path.read_text(encoding="utf-8"))
         edit(value)
-        path.write_text(json.dumps(value), encoding="utf-8")
+        write(path, json.dumps(value))
 
     return change
 
@@ -124,7 +130,7 @@ def drop_last_line(file: str) -> Callable[[Path], None]:
     def change(copy: Path) -> None:
         path = copy / file
         lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        path.write_text("".join(lines[:-1]), encoding="utf-8")
+        write(path, "".join(lines[:-1]))
 
     return change
 
@@ -217,7 +223,7 @@ def test_whole_numbers_may_be_written_with_a_decimal(copy: Path) -> None:
 def test_columns_are_found_by_name_not_by_position(copy: Path) -> None:
     path = copy / ORBIT
     rows = [line.split(",") for line in path.read_text(encoding="utf-8").splitlines()]
-    path.write_text("".join(",".join(reversed(row)) + "\n" for row in rows), encoding="utf-8")
+    write(path, "".join(",".join(reversed(row)) + "\n" for row in rows))
     assert problems_of(check_satellite(99999, copy / "data", copy / "results"), "orbit_context.csv") == []
 
 
@@ -229,7 +235,7 @@ def test_orbit_context_without_frames_cannot_pass(copy: Path) -> None:
 
 def test_shortlist_in_another_order_than_satellites_json(tmp_path: Path) -> None:
     satellites = tmp_path / "satellites.json"
-    satellites.write_text("[99998, 99999]", encoding="utf-8")
+    write(satellites, "[99998, 99999]")
     results = check_shortlist(satellites, EXAMPLES / "data" / "shortlist.json")
     assert results[0].problems == []
     assert results[1].problems == ["lists [99999, 99998], satellites.json lists [99998, 99999]"]
@@ -237,7 +243,21 @@ def test_shortlist_in_another_order_than_satellites_json(tmp_path: Path) -> None
 
 def test_shortlist_with_a_number_twice(tmp_path: Path) -> None:
     satellites = tmp_path / "satellites.json"
-    satellites.write_text("[99999, 99999]", encoding="utf-8")
+    write(satellites, "[99999, 99999]")
     results = check_shortlist(satellites, tmp_path / "shortlist.json")
     assert results[0].problems
     assert results[1].problems is None
+
+
+def test_git_writes_unix_line_ends_on_every_system() -> None:
+    """Git for Windows checked out the examples with "\r\n" and the check failed."""
+    files = ["contracts/examples/data/99999/frames.csv", "contracts/examples/results/99999/decoded.csv", "satellites.json"]
+    try:
+        done = subprocess.run(
+            ["git", "check-attr", "eol", "--", *files], cwd=REPO_ROOT, capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError:
+        pytest.skip("git is not installed")
+    if done.returncode != 0:
+        pytest.skip("this folder is not a git checkout")
+    assert done.stdout.splitlines() == [f"{file}: eol: lf" for file in files]
