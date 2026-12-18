@@ -10,6 +10,7 @@ import pytest
 
 from backend.pipeline import grok
 from backend.pipeline.errors import PipelineError
+from backend.pipeline.grok import Answer
 from backend.pipeline.inputs import REPO_ROOT, read_messages
 from backend.pipeline.run import run
 from backend.pipeline.tests.helpers import EXAMPLE_NORAD, EXAMPLES, FixedModel, checked_files, run_contract_check
@@ -73,10 +74,19 @@ def test_missing_orbit_context_ends_in_failed(folder: Path, capsys: pytest.Captu
     assert checked_files(run_contract_check(EXAMPLE_NORAD, folder))["status.json"] == "ok"
 
 
-def test_model_that_fails_the_access_test_ends_in_failed(folder: Path) -> None:
-    code = run(EXAMPLE_NORAD, check_only=True, make_model=lambda: FixedModel([{"access": "no"}]))
+class UnreachableModel:
+    name = "unreachable-test-model"
+
+    def ask(self, instructions: str, question: str) -> Answer:
+        raise PipelineError("The Grok API answered with HTTP 401.")
+
+
+def test_model_that_cannot_be_reached_ends_in_failed(folder: Path) -> None:
+    code = run(EXAMPLE_NORAD, check_only=True, make_model=UnreachableModel)
+    status = read_status(folder)
     assert code == 1
-    assert read_status(folder)["state"] == "failed"
+    assert status["state"] == "failed"
+    assert "HTTP 401" in status["message"]
 
 
 def test_command_rejects_wrong_arguments() -> None:

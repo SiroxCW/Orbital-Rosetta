@@ -50,10 +50,13 @@ def load_data(norad: int, status: StatusWriter, log: Log) -> list[Message]:
 
 
 def check_model_access(model: Model, status: StatusWriter, log: Log) -> None:
+    """Stops the run early when the key, the model name or the connection is wrong.
+
+    Any JSON object passes. The model sometimes declines this question because it holds no
+    measurements, and such an answer shows access just as well. `ask` raises on everything else.
+    """
     status.running(1, "Asking the Grok model whether it is reachable.")
     answer = model.ask(MODEL_INSTRUCTIONS, 'This is an access test. Answer with {"access": "ok"}.')
-    if answer.data.get("access") != "ok":
-        raise PipelineError("The Grok model did not pass the access test.")
     tokens = "" if answer.total_tokens is None else f" ({answer.total_tokens} tokens)"
     log.note(f"Model {model.name} is reachable{tokens}. It has judged nothing yet.")
 

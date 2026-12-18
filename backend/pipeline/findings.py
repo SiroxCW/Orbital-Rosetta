@@ -69,6 +69,8 @@ class Finding:
     strength: float
     # `yes`, `partly` or `no`: is the evidence free of anything fitted to this same value?
     independent: str
+    # The highest confidence this test can support, whatever the model answers.
+    confidence_limit: str = "high"
 
 
 @dataclass(frozen=True)
@@ -168,6 +170,14 @@ def judge(
     return {}
 
 
+def limited(confidence: str, limit: str) -> str:
+    """The model's confidence with its note, lowered to the limit of the test when it lies above."""
+    level, _, note = confidence.partition(" ")
+    if CONFIDENCES.index(level) >= CONFIDENCES.index(limit):
+        return confidence
+    return f"{limit} {note}".strip()
+
+
 def column_name(name: str, unit: str, taken: set[str]) -> str:
     """A column for decoded.csv: lower case letters, digits and `_`, ending with the unit, not used before."""
     words = re.sub(r"[^a-z0-9]+", "_", f"{name} {unit}".lower()).strip("_")
@@ -191,7 +201,8 @@ def to_field(finding: Finding, reading: Reading, judgment: Judgment | None, mode
             evidence += f" Model {model_name} gave it no name: {judgment.reason}"
         column = column_name(f"{message_type.label} offset {candidate.offset} raw", "", taken)
     else:
-        name, unit, formula, confidence = judgment.name, judgment.unit, judgment.formula, judgment.confidence
+        name, unit, formula = judgment.name, judgment.unit, judgment.formula
+        confidence = limited(judgment.confidence, finding.confidence_limit)
         evidence = f"{reading.evidence} Named by model {model_name}: {judgment.reason}"
         column = column_name(name, unit, taken)
     return {
