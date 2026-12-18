@@ -37,7 +37,7 @@ export function worldLook() {
     right: 0,
     top: 0,
     bottom: 0,
-    itemStyle: { areaColor: CHART.axis, borderWidth: 0 },
+    itemStyle: { areaColor: CHART.land, borderColor: CHART.axis, borderWidth: 0.6 },
     emphasis: { disabled: true },
   };
 }

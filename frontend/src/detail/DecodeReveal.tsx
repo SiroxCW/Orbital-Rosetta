@@ -9,7 +9,7 @@ import { getFrame } from "./api";
 import type { Cell, Field, Frame, Table as DataTable } from "./api";
 import { fieldPosition } from "./FieldTable";
 import { useLoaded } from "./hooks";
-import { numberAt, textAt } from "./records";
+import { fieldLabel, numberAt, textAt } from "./records";
 
 const BYTES_PER_LINE = 16;
 
@@ -75,7 +75,7 @@ function Received({ frame }: { frame: Frame }) {
         bytes, radio header included. Left: the position of the first byte of each line, counted from 0. Right: the
         same bytes read as text.
       </p>
-      <pre className="mt-3 overflow-x-auto rounded-md bg-page p-3 font-mono text-xs leading-5">
+      <pre className="mt-3 overflow-x-auto bg-page p-3 font-mono text-xs leading-5">
         {hexLines(frame.hex).join("\n")}
       </pre>
     </div>
@@ -114,9 +114,9 @@ function Record({ fields, table, row }: { fields: Field[]; table: DataTable; row
           </thead>
           <tbody>
             {found.map(({ field, column, value }) => (
-              <Tr key={column}>
+              <Tr key={`${field.record} ${column}`}>
                 <Td>
-                  {field.name}
+                  {fieldLabel(field, fields)}
                   {field.columns.length > 1 && <span className="ml-2 font-mono text-xs text-muted">{column}</span>}
                 </Td>
                 <Td numeric>{shown(value)}</Td>
@@ -166,6 +166,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
   }
   return (
     <Panel
+      id="message"
       title="One message, decoded"
       note="A message exactly as a station received it, and what the identified fields read from it. Previous and Next step through the messages that hold at least one value."
       aside={
@@ -186,7 +187,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
                   setPicked(row);
                 }
               }}
-              className="w-24 rounded-md border border-axis bg-raised px-2 py-1 text-sm text-ink"
+              className="w-24 border border-axis bg-raised px-2 py-1 text-sm text-ink"
             />
             of {formatCount(messages.last)}
           </label>

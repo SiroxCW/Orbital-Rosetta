@@ -9,7 +9,7 @@ import { Panel } from "../shared/Panel";
 import { Choice, Select } from "../shared/Select";
 import type { Field, Table } from "./api";
 import { IndependenceNote } from "./IndependenceNote";
-import { bulkRange, isDuplicate, isWithin, numberAt, valueColumns } from "./records";
+import { bulkRange, fieldLabel, isDuplicate, isWithin, numberAt, valueColumns } from "./records";
 import type { ValueColumn } from "./records";
 
 /** How far the sum may be from the total and still count as equal: 1 %. */
@@ -103,7 +103,7 @@ function view(result: Fit): View | null {
 function option(shown: View, sumName: string, totalName: string): EChartsOption {
   const [low, high] = shown.range;
   return {
-    grid: { left: 70, right: 30, top: 20, bottom: 50 },
+    grid: { left: 80, right: 30, top: 20, bottom: 50 },
     tooltip: {
       ...tooltipLook(),
       trigger: "item",
@@ -112,8 +112,8 @@ function option(shown: View, sumName: string, totalName: string): EChartsOption 
         return `Sum of the parts: ${formatValue(sum)}<br>Total: ${formatValue(total)}<br>Message row ${row}`;
       },
     },
-    xAxis: { type: "value", min: low, max: high, ...axisLook(sumName), nameGap: 30 },
-    yAxis: { type: "value", min: low, max: high, ...axisLook(totalName), nameGap: 50 },
+    xAxis: { type: "value", min: low, max: high, ...axisLook(sumName.length > 58 ? "Sum of selected parts" : sumName), nameGap: 30 },
+    yAxis: { type: "value", min: low, max: high, ...axisLook(totalName.length > 25 ? "Selected total" : totalName), nameGap: 58 },
     series: [
       {
         type: "line",
@@ -130,7 +130,7 @@ function option(shown: View, sumName: string, totalName: string): EChartsOption 
       {
         type: "scatter",
         data: shown.points,
-        symbolSize: 7,
+        symbolSize: 5,
         itemStyle: { color: CHART.accent, opacity: 0.7 },
         progressive: 4000,
       },
@@ -160,43 +160,44 @@ export function SumEvidence({ fields, table }: SumEvidenceProps) {
   );
   const shown = useMemo(() => (result === null ? null : view(result)), [result]);
   const labels = new Map(columns.map(({ column, label }) => [column, label]));
-  const picked = new Set(pickedTotal === null ? pickedParts : [...pickedParts, pickedTotal]);
-  const shownFields = [...new Set(columns.filter(({ column }) => picked.has(column)).map(({ field }) => field))];
-  const choices = columns.map(({ column }) => ({ value: column, label: column }));
+  const partsField = fields.find((field) =>
+    field.columns.length === pickedParts.length && field.columns.every((column) => pickedParts.includes(column)),
+  );
+  const sumName = partsField
+    ? `Sum of ${fieldLabel(partsField, fields)}${partsField.unit ? ` (${partsField.unit})` : ""}`
+    : `Sum of ${pickedParts.join(" + ")}`;
+  const choices = columns.map(({ column, label }) => ({ value: column, label }));
 
   if (start.total === null || start.share < HOLDS) {
     return null;
   }
 
   return (
-    <Panel
-      title="Evidence: parts that add up"
-      note={
-        <>
-          <strong className="text-ink">What this proves:</strong> these values are read from the right bytes with the
-          right scale, because a wrong reading would not let the parts add up to the total in record after record.
-        </>
-      }
-    >
+    <Panel id="sum" title="Parts and total">
       {result === null || pickedTotal === null ? (
         <EmptyState title="Nothing picked">Pick at least two parts and a total.</EmptyState>
       ) : shown === null ? (
         <EmptyState title="Nothing to compare">No record holds all of these values.</EmptyState>
       ) : (
         <>
-          <IndependenceNote fields={shownFields} />
-          <p className="mb-2 text-sm">
-            In <strong>{formatCount(result.equal)}</strong> of {formatCount(result.points.length)} records the parts add
-            up to the total within 1 %. Each dot is one record, and a dot on the dashed line adds up. Largest
-            difference: {formatValue(result.largestDifference)}. Duplicates are left out.
-            {shown.outside > 0 &&
-              ` ${formatCount(shown.outside)} ${shown.outside === 1 ? "record lies" : "records lie"} far outside the drawn range and ${shown.outside === 1 ? "is" : "are"} counted, but not drawn.`}
+          <IndependenceNote fields={fields} columns={[...pickedParts, pickedTotal]} />
+          <p className="evidence-count text-sm">
+            <strong>{formatCount(result.equal)} / {formatCount(result.points.length)}</strong>{" "}
+            records match the total within 1%.
           </p>
           <Chart
-            label={`Sum of ${pickedParts.join(" and ")} against ${pickedTotal}, one dot per record`}
-            option={option(shown, `Sum of ${pickedParts.join(" + ")}`, labels.get(pickedTotal) ?? pickedTotal)}
-            height={360}
+            label={`${sumName} against ${labels.get(pickedTotal) ?? pickedTotal}, one dot per record`}
+            option={option(shown, sumName, labels.get(pickedTotal) ?? pickedTotal)}
+            height="clamp(235px, 34vh, 410px)"
           />
+          <p className="text-sm">
+            Each dot is a record. Agreement along the dashed line supports the byte positions and scale.
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            Largest difference <span className="font-mono">{formatValue(result.largestDifference)}</span>. Duplicates excluded.
+            {shown.outside > 0 &&
+              ` ${formatCount(shown.outside)} out-of-range ${shown.outside === 1 ? "record" : "records"} counted but omitted from the plot.`}
+          </p>
         </>
       )}
       <details className="mt-3 text-sm">

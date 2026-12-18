@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { axisLook, tooltipLook } from "../shared/chartTheme";
+import { Deferred } from "../shared/Deferred";
 import { formatAmount, formatUtc, formatValue, utcMillis } from "../shared/format";
 import { Panel } from "../shared/Panel";
 import { Choice } from "../shared/Select";
@@ -134,7 +135,13 @@ function option(data: Series, from: number | null): EChartsOption {
   };
 }
 
-function FieldChart({ table, info, days }: { table: Table; info: ValueColumn; days: number | null }) {
+interface FieldChartProps {
+  table: Table;
+  info: ValueColumn;
+  days: number | null;
+}
+
+function FieldChart({ table, info, days }: FieldChartProps) {
   const data = useMemo(() => series(table, info.column), [table, info.column]);
   const from = days === null ? null : data.newest - days * DAY_MS;
   const chart = useMemo(() => option(data, from), [data, from]);
@@ -170,6 +177,7 @@ export function Timeline({ fields, table }: TimelineProps) {
   }
   return (
     <Panel
+      id="timeline"
       title="Health timeline"
       note="Every decoded value over time. The time is the one stored in the record when it has its own clock, otherwise the receive time. All times are UTC."
       aside={
@@ -179,7 +187,9 @@ export function Timeline({ fields, table }: TimelineProps) {
       <LightLegend />
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
         {columns.map((info) => (
-          <FieldChart key={info.column} table={table} info={info} days={days} />
+          <Deferred key={info.column} height={265}>
+            <FieldChart table={table} info={info} days={days} />
+          </Deferred>
         ))}
       </div>
     </Panel>

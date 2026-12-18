@@ -1,9 +1,9 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { Activity, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import type { Status } from "../shared/api";
 import { Button, DownloadLink } from "../shared/Button";
+import { Deferred } from "../shared/Deferred";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc, formatUtcDay, formatUtcLongDay } from "../shared/format";
 import { NotFoundPage } from "../shared/NotFoundPage";
@@ -59,18 +59,21 @@ function SatelliteDetail({ norad }: { norad: number }) {
   // Texts and tables are loaded again when the run moved on.
   const version = `${status.state} ${status.step} ${status.fields_found} ${status.message} ${fields?.generated}`;
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={satellite.name}
-        subtitle={<Messages detail={detail} />}
-        aside={
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="satellite-detail">
+      <div className="satellite-heading">
+        <PageHeader
+          title={satellite.name}
+          subtitle={<span className="font-mono text-xs"><Messages detail={detail} /></span>}
+        />
+        {fields !== null && <Summary fields={fields} running={!manual && status.state === "running"} />}
+        <div className="run-controls">
+          <div className="flex flex-wrap gap-3">
             {standsIn && <ManualTestBadge />}
             <StateBadge state={status.state} />
-            {status.state === "decoded" && <Button onClick={decode}>Run again</Button>}
           </div>
-        }
-      />
+          {status.state === "decoded" && <Button onClick={decode}>Run again</Button>}
+        </div>
+      </div>
       {error !== null && <ErrorNote>{error}</ErrorNote>}
       {status.state === "not_decodable" ? (
         <NothingToDecode norad={norad} status={status} hasMessages={has.frames} />
@@ -101,16 +104,23 @@ function SatelliteDetail({ norad }: { norad: number }) {
           onChange={(values) => setPicked(values[0] as Source)}
         />
       )}
-      {manual && (
-        <Notice
-          title={`This result is a manual test${detail.reference_generated === null ? "" : ` from ${formatUtcLongDay(detail.reference_generated)}`}`}
-        >
-          It was worked out by hand, not by a run of this app.
-          {!sources.pipeline && " It is shown because the pipeline has no result for this satellite."}
-        </Notice>
-      )}
       {detail.fields_problem !== null && <ErrorNote>{detail.fields_problem}</ErrorNote>}
-      {fields !== null && <Summary fields={fields} manual={manual} running={!manual && status.state === "running"} />}
+      {(manual || fields !== null) && (
+        <div className="result-strip">
+          {manual && (
+            <Notice title={manualTestLabel(detail.reference_generated)}>
+              Made by hand, not by a run of this app.
+              {!sources.pipeline && " No pipeline result yet."}
+            </Notice>
+          )}
+          {fields !== null && (
+            <div className="result-notes">
+              <p>{manual ? "Made by hand" : status.state === "running" ? "Last change" : "Result made"} · <time>{formatUtc(fields.generated)}</time></p>
+              <p>Field meanings are hypotheses pending confirmation by the satellite’s team.</p>
+            </div>
+          )}
+        </div>
+      )}
       <Result norad={norad} detail={detail} version={version} />
     </div>
   );
@@ -127,25 +137,37 @@ function Messages({ detail }: { detail: Detail }) {
   }
   return (
     <>
-      NORAD {satellite.norad}. {formatCount(satellite.message_count)} messages received from{" "}
-      {formatUtcDay(satellite.first_message_utc)} to {formatUtcDay(satellite.last_message_utc)}.
+      NORAD {satellite.norad} · {formatCount(satellite.message_count)} messages ·{" "}
+      {formatUtcDay(satellite.first_message_utc)} to {formatUtcDay(satellite.last_message_utc)}
     </>
   );
 }
 
-/** How much was found, in one line. */
-function Summary({ fields, manual, running }: { fields: FieldsFile; manual: boolean; running: boolean }) {
+/** One radial mark per field, in the same order as the field table. */
+function Summary({ fields, running }: { fields: FieldsFile; running: boolean }) {
   const found = fields.fields.length;
   const known = fields.fields.filter(meaningIsKnown).length;
   return (
-    <p className="text-lg">
-      <strong>{formatCount(found)}</strong> {found === 1 ? "field" : "fields"} found{running && " so far"},{" "}
-      <strong>{formatCount(known)}</strong> with a known meaning.{" "}
-      <span className="text-sm text-muted">
-        {manual ? "Made by hand" : running ? "Last change" : "Result made"}: {formatUtc(fields.generated)}.
-        Well-supported hypotheses until the satellite's team confirms them.
-      </span>
-    </p>
+    <div className="field-summary">
+      <svg viewBox="-61 -52 122 104" aria-hidden="true">
+        <ellipse rx="60" ry="17" fill="none" stroke="var(--color-ink)" strokeWidth="2" transform="rotate(-36)" />
+        <circle r="40" fill="var(--color-page)" />
+        {fields.fields.map((field, index) => (
+          <path
+            key={index}
+            transform={`rotate(${(360 * index) / found})`}
+            d="M0 -47V-34"
+            stroke={meaningIsKnown(field) ? "var(--color-accent)" : "var(--color-axis)"}
+            strokeWidth={Math.min(7, 170 / found)}
+          />
+        ))}
+      </svg>
+      <div>
+        <span className="readout text-accent">{formatCount(known)}</span>
+        <span className="readout"> / {formatCount(found)}</span>
+        <p>Known meanings / fields found{running && " so far"}</p>
+      </div>
+    </div>
   );
 }
 
@@ -175,25 +197,70 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
   const values = wantsDecoded && decoded.value?.of === shown ? decoded.value.table : null;
   const hasList = list !== null && list.length > 0;
   const hasOrbit = has.orbit && orbit.error === null;
+  const [expanded, setExpanded] = useState(false);
+  const canInspect = hasList || hasOrbit || has.report || has.log || has.decoder;
+  const hasOverview = hasOrbit || wantsDecoded;
+  const showDetails = canInspect && (expanded || !hasOverview);
   return (
     <>
       {decoded.error !== null && <ErrorNote>{decoded.error}</ErrorNote>}
       {wantsDecoded && decoded.error === null && values === null && (
         <p className="text-sm text-muted">Loading the decoded values.</p>
       )}
-      {list !== null && values !== null && (
-        <>
-          <SumEvidence key={`sum ${shown}`} fields={list} table={values} />
-          <SunlightEvidence key={`sunlight ${shown}`} fields={list} table={values} />
-        </>
-      )}
       {orbit.error !== null && <ErrorNote>{orbit.error}</ErrorNote>}
-      {hasOrbit && <OrbitReplay table={orbit.value} fields={values === null ? null : list} decoded={values} />}
+      {canInspect && hasOverview && (
+        <div className="view-switch">
+          <Choice
+            label="View"
+            navigation
+            single
+            options={[{ value: "overview", label: "Overview" }, { value: "details", label: "Details" }]}
+            values={[showDetails ? "details" : "overview"]}
+            onChange={([view]) => {
+              const next = view === "details";
+              if (next !== showDetails) {
+                setExpanded(next);
+                // A section link can leave the viewport many screens below the new tab.
+                window.scrollTo(0, 0);
+              }
+            }}
+          />
+          <div className="flex flex-wrap gap-4 text-sm text-muted">
+            {showDetails ? (
+              <>
+                {hasList && <a href="#fields">Fields</a>}
+                {values && hasList && <a href="#timeline">Health timeline</a>}
+                {hasOrbit && <a href="#magnetic">Magnetic map</a>}
+                {values && hasList && <a href="#message">Decoded message</a>}
+                {has.report && <a href="#report">Report</a>}
+                {has.log && <a href="#log">Agent log</a>}
+                {has.decoder && <a href="#decoder">Decoder</a>}
+              </>
+            ) : hasOrbit && <a href="#replay">Orbit replay ↓</a>}
+          </div>
+        </div>
+      )}
+      <Activity mode={showDetails ? "hidden" : "visible"}>
+        <div>
+          {list !== null && values !== null && (
+            <div className="proofs">
+              <SumEvidence key={`sum ${shown}`} fields={list} table={values} />
+              <SunlightEvidence key={`sunlight ${shown}`} fields={list} table={values} />
+            </div>
+          )}
+          {hasOrbit && (
+            <div id="replay">
+              <OrbitReplay table={orbit.value} fields={values === null ? null : list} decoded={values} />
+            </div>
+          )}
+        </div>
+      </Activity>
 
-      {(hasList || hasOrbit || has.report || has.log || has.decoder) && (
-        <Details>
+      {/* The timeline alone draws a chart per field. Build these only on demand. */}
+      {showDetails && (
+        <div className="inspection space-y-6">
           {fields !== null && hasList && (
-            <Panel title="Fields" note={<FieldsNote fields={fields} manual={manual} />}>
+            <Panel id="fields" title="Fields" note={<FieldsNote fields={fields} manual={manual} />}>
               <FieldTable fields={fields.fields} />
               {fields.layout_notes.length > 0 && (
                 <div className="mt-4 text-sm text-muted">
@@ -208,8 +275,16 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
             </Panel>
           )}
           {list !== null && values !== null && <Timeline fields={list} table={values} />}
-          {hasOrbit && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
-          {list !== null && values !== null && <DecodeReveal norad={norad} fields={list} table={values} />}
+          {hasOrbit && (
+            <Deferred id="magnetic" height={640}>
+              <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />
+            </Deferred>
+          )}
+          {list !== null && values !== null && (
+            <Deferred id="message" height={480}>
+              <DecodeReveal norad={norad} fields={list} table={values} />
+            </Deferred>
+          )}
           <TextPanel
             norad={norad}
             what="report"
@@ -240,35 +315,15 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
           {has.decoder && (
             <Panel
               title="Decoder"
+              id="decoder"
               note="A Kaitai Struct file, the format SatNOGS uses for decoders. The report says whether it was tested on all messages."
             >
               <DownloadLink href={decoderAddress(norad, shown)}>Download decoder.ksy</DownloadLink>
             </Panel>
           )}
-        </Details>
+        </div>
       )}
     </>
-  );
-}
-
-/**
- * Everything beyond the story of the page, closed until the reader opens
- * it. What is inside is only built then: the timeline alone draws one chart
- * per value.
- */
-function Details({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer rounded-lg border border-line bg-surface px-5 py-4 hover:bg-raised">
-        <span className="text-base font-semibold">Details</span>
-        <span className="ml-3 text-sm text-muted">
-          Every field with its evidence, all values over time, the magnetic map, single messages, and the files of the
-          result
-        </span>
-      </summary>
-      {open && <div className="mt-6 space-y-6">{children}</div>}
-    </details>
   );
 }
 

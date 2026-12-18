@@ -1,3 +1,4 @@
+import { fieldLabel } from "./records";
 import { Table, Td, Th, Tr } from "../shared/Table";
 import type { Field } from "./api";
 import { Confidence } from "./Confidence";
@@ -32,7 +33,7 @@ export function FieldTable({ fields }: { fields: Field[] }) {
         {fields.map((field, index) => (
           <Tr key={index}>
             <Td>
-              <p className="font-semibold">{field.name}</p>
+              <p className="font-semibold">{fieldLabel(field, fields)}</p>
               <p className="mt-1 text-xs text-muted">{fieldPosition(field)}</p>
               {field.columns.length > 0 && (
                 <p className="mt-1 font-mono text-xs text-muted">{field.columns.join(", ")}</p>

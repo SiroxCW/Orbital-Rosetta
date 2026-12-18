@@ -29,6 +29,15 @@ function cells(table: Table, column: string): Cell[] {
   return found;
 }
 
+/** Keep the declared record names intact. Several message types can share a single plotted column. */
+export function fieldLabel(field: Field, fields: Field[], column?: string): string {
+  const matching = fields.filter((candidate) => candidate.name === field.name);
+  if (matching.length < 2) return field.name;
+  if (column === undefined) return `${field.name} · ${field.record}`;
+  const records = matching.filter((candidate) => candidate.columns.includes(column)).map((candidate) => candidate.record);
+  return `${field.name} · ${[...new Set(records)].join(" / ")}`;
+}
+
 /** Every column that fields.json names and that holds at least one number. */
 export function valueColumns(fields: Field[], table: Table): ValueColumn[] {
   const result: ValueColumn[] = [];
@@ -41,7 +50,8 @@ export function valueColumns(fields: Field[], table: Table): ValueColumn[] {
         continue;
       }
       seen.add(column);
-      const name = field.columns.length > 1 ? `${field.name}: ${column}` : field.name;
+      const label = fieldLabel(field, fields, column);
+      const name = field.columns.length > 1 ? `${label} · ${column}` : label;
       result.push({ column, field, label: field.unit === "" ? name : `${name} (${field.unit})` });
     }
   }
