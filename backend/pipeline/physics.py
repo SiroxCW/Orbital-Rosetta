@@ -11,11 +11,14 @@ from backend.pipeline.grok import Model
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
 from backend.pipeline.sums import DESCRIPTION as SUM_DESCRIPTION
 from backend.pipeline.sums import sum_findings
+from backend.pipeline.sunlight import DESCRIPTION as SUNLIGHT_DESCRIPTION
+from backend.pipeline.sunlight import sunlight_findings
 
 DEFAULT_MINUTES = 10.0
 # (name shown to the user, what the test looks for, the test)
 TESTS: list[tuple[str, str, Callable[[MessageType], list[Finding]]]] = [
     ("values that add up", SUM_DESCRIPTION, sum_findings),
+    ("values that follow sunlight and shadow", SUNLIGHT_DESCRIPTION, sunlight_findings),
 ]
 
 
