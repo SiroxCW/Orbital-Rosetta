@@ -27,12 +27,13 @@ The test: {test_description}
 
 Rules:
 - Use only what the measurements show. A wrong name is worse than no name.
-- "name": plain words, for example "battery pack voltage" or "solar panel current". Name at the
+- "name": plain words, at most {max_name} characters, for example "battery pack voltage" or
+  "solar panel current". Name at the
   level the measurements support. When the exact meaning is open, a general name that is certainly
   true is right, for example "seconds counter (clock or uptime)" or "value that is higher in
   sunlight". Say which part of the satellite only when the measurements show it. Set "name" to null
   only when not even a general name is supported.
-- "unit" and "formula": the raw number is what was measured. Give a unit only when the range of the
+- "unit" (at most {max_unit} characters) and "formula": the raw number is what was measured. Give a unit only when the range of the
   raw numbers makes it plausible, and then say so in "note". Otherwise use "unit": "raw" and
   "formula": "raw". Allowed formulas: "raw", "raw * <number>", "raw / <number>".
 - "confidence": "high", "medium" or "low". "high" only when the test leaves no other reading.
@@ -115,59 +116,84 @@ def describe(index: int, finding: Finding) -> dict[str, Any]:
     }
 
 
-def checked_reading(answer: Any, reason: str) -> Judgment | None:
-    if not isinstance(answer, dict):
-        return None
+def reading_problem(answer: Any, roles: set[str]) -> str | None:
+    """What is wrong with the form of the model's answer for one reading, or None when it is usable."""
+    if not isinstance(answer, dict) or answer.get("role") not in roles:
+        return "the role is not one of the finding"
     name, unit, formula = answer.get("name"), answer.get("unit"), answer.get("formula")
-    confidence, note = answer.get("confidence"), answer.get("note", "")
-    if name is not None and not (isinstance(name, str) and 0 < len(name.strip()) <= MAX_NAME_LENGTH):
-        return None
-    if not isinstance(unit, str) or len(unit) > MAX_UNIT_LENGTH or not isinstance(formula, str):
-        return None
-    if formula_factor(formula) is None or confidence not in CONFIDENCES or not isinstance(note, str):
-        return None
-    note = " ".join(note.split())[:MAX_NOTE_LENGTH].strip("() ")
+    if name is not None and not (isinstance(name, str) and name.strip()):
+        return "name must be a text or null"
+    if name is not None and len(name.strip()) > MAX_NAME_LENGTH:
+        return f"name is longer than {MAX_NAME_LENGTH} characters"
+    if not isinstance(unit, str) or len(unit) > MAX_UNIT_LENGTH:
+        return f"unit must be a text of at most {MAX_UNIT_LENGTH} characters"
+    if not isinstance(formula, str) or formula_factor(formula) is None:
+        return 'formula must be "raw", "raw * <number>" or "raw / <number>"'
+    if answer.get("confidence") not in CONFIDENCES:
+        return 'confidence must be "high", "medium" or "low"'
+    if not isinstance(answer.get("note", ""), str):
+        return "note must be a text"
+    return None
+
+
+def checked_reading(answer: dict[str, Any], reason: str) -> Judgment:
+    """The judgment in an answer that `reading_problem` found usable."""
+    note = " ".join(answer.get("note", "").split())[:MAX_NOTE_LENGTH].strip("() ")
     return Judgment(
-        name=None if name is None else " ".join(name.split()),
-        unit="" if unit == "raw" else unit,
-        formula=formula,
-        confidence=f"{confidence} ({note})" if note else confidence,
+        name=None if answer["name"] is None else " ".join(answer["name"].split()),
+        unit="" if answer["unit"] == "raw" else answer["unit"],
+        formula=answer["formula"],
+        confidence=f"{answer['confidence']} ({note})" if note else answer["confidence"],
         reason=reason,
     )
 
 
-def checked_judgments(data: dict[str, Any], findings: list[Finding]) -> dict[tuple[int, str], Judgment] | None:
-    """(finding id, role) -> judgment, or None when the answer does not have the agreed form."""
+def checked_judgments(
+    data: dict[str, Any], findings: list[Finding]
+) -> tuple[dict[tuple[int, str], Judgment], list[str]]:
+    """(finding id, role) -> judgment for every usable part of the answer, and what was wrong with the rest."""
     answers = data.get("findings")
     if not isinstance(answers, list):
-        return None
+        return {}, ['the answer has no list "findings"']
     judgments: dict[tuple[int, str], Judgment] = {}
+    problems: list[str] = []
     for answer in answers:
-        if not isinstance(answer, dict) or not isinstance(answer.get("readings"), list):
-            return None
-        index, reason = answer.get("id"), answer.get("reason")
-        if not isinstance(index, int) or not 0 <= index < len(findings) or not isinstance(reason, str):
-            return None
+        index = answer.get("id") if isinstance(answer, dict) else None
+        if type(index) is not int or not 0 <= index < len(findings):
+            problems.append(f"finding id {index!r} does not exist")
+            continue
+        reason, readings = answer.get("reason"), answer.get("readings")
+        if not isinstance(reason, str) or not isinstance(readings, list):
+            problems.append(f"finding {index} has no reason or no readings")
+            continue
         roles = {reading.role for reading in findings[index].readings}
-        for reading_answer in answer["readings"]:
-            judgment = checked_reading(reading_answer, " ".join(reason.split()))
-            if judgment is None or reading_answer.get("role") not in roles:
-                return None
-            judgments[(index, reading_answer["role"])] = judgment
-    return judgments
+        for reading_answer in readings:
+            problem = reading_problem(reading_answer, roles)
+            if problem is None:
+                judgments[(index, reading_answer["role"])] = checked_reading(reading_answer, " ".join(reason.split()))
+            else:
+                problems.append(f"finding {index}: {problem}")
+    return judgments, problems
 
 
 def judge(
     findings: list[Finding], test_description: str, model: Model, instructions: str
-) -> dict[tuple[int, str], Judgment]:
-    """Asks the model to name the findings. Readings it does not name, or names in a wrong form, stay unnamed."""
+) -> tuple[dict[tuple[int, str], Judgment], list[str]]:
+    """Asks the model to name the findings, and a second time when parts of its answer have a wrong form.
+
+    Returns the usable judgments and what was still wrong in the last answer. A reading without a
+    usable judgment stays unnamed.
+    """
     described = json.dumps([describe(index, finding) for index, finding in enumerate(findings)], indent=1)
-    question = QUESTION.format(test_description=test_description, findings=described)
-    for _ in range(2):
-        judgments = checked_judgments(model.ask(instructions, question).data, findings)
-        if judgments is not None:
-            return judgments
-    return {}
+    question = QUESTION.format(
+        test_description=test_description, findings=described, max_name=MAX_NAME_LENGTH, max_unit=MAX_UNIT_LENGTH
+    )
+    judgments, problems = checked_judgments(model.ask(instructions, question).data, findings)
+    if not problems:
+        return judgments, []
+    again = f"{question}\nYour last answer could not be used: {'; '.join(problems)}. Answer again for all findings."
+    second, problems = checked_judgments(model.ask(instructions, again).data, findings)
+    return judgments | second, problems
 
 
 def limited(confidence: str, limit: str) -> str:

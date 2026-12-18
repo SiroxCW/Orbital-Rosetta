@@ -61,7 +61,9 @@ def write_report(
     types: list[MessageType],
     labels: list[str],
     fields: list[dict[str, Any]],
+    decoder_note: str,
 ) -> None:
+    """`decoder_note` says whether a decoder file exists and how its test ended."""
     lines = [
         f"# Decoding report: {satellite} ({norad})",
         "",
@@ -91,6 +93,6 @@ def write_report(
         "",
         "## Decoder",
         "",
-        "No decoder file was written in this run, so no decoder was tested.",
+        decoder_note,
     ]
     write_text(path, "\n".join(lines) + "\n")
