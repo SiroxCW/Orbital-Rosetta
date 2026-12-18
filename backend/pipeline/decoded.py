@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+from backend.pipeline.candidates import decode
 from backend.pipeline.framing import Parsed
 from backend.pipeline.outputs import write_table
+from backend.pipeline.physics import DecodedColumn
 
 FIXED_COLUMNS = [
     "frame_row",
@@ -51,3 +53,20 @@ def write_decoded(path: Path, parsed: list[Parsed], labels: list[str], values: d
                 cells[column] = by_row[item.message.row]
         rows.append(cells)
     write_table(path, FIXED_COLUMNS + list(values), rows)
+
+
+def as_text(value: float) -> str:
+    return str(int(value)) if value == int(value) else f"{value:.6g}"
+
+
+def decoded_values(parsed: list[Parsed], labels: list[str], columns: list[DecodedColumn]) -> dict[str, dict[int, str]]:
+    """The value of every identified field in every message of its type, duplicates included."""
+    values: dict[str, dict[int, str]] = {column.column: {} for column in columns}
+    by_label: dict[str, list[DecodedColumn]] = {}
+    for column in columns:
+        by_label.setdefault(column.label, []).append(column)
+    for item, label in zip(parsed, labels):
+        for column in by_label.get(label, []):
+            raw = decode(item.payload, column.offset, column.kind)
+            values[column.column][item.message.row] = as_text(raw * column.factor)
+    return values
