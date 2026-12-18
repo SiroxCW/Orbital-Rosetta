@@ -27,12 +27,14 @@ icon and a word.
 ## Components
 
 ```tsx
-import { Button, ButtonLink } from "../shared/Button";
+import { Button, ButtonLink, DownloadLink } from "../shared/Button";
+import { Chart } from "../shared/Chart";
 import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
+import { Choice, Select } from "../shared/Select";
 import { StateBadge, stateLabel } from "../shared/StateBadge";
 import { Stat } from "../shared/Stat";
 import { Table, Td, Th, Tr } from "../shared/Table";
@@ -44,6 +46,10 @@ import { Table, Td, Th, Tr } from "../shared/Table";
 | `<Panel title="..." note="..." aside={...}>` | A box around what belongs together: a card, a chart, a table |
 | `<Button variant="primary" onClick={decode}>Decode</Button>` | A button. `primary` for the one main action, otherwise leave `variant` out. `disabled` exists |
 | `<ButtonLink variant="primary" to="/satellite/61784">View data</ButtonLink>` | Looks like a button, opens a page of the app |
+| `<DownloadLink href="/api/...">Download</DownloadLink>` | Looks like a button, downloads a file |
+| `<Select label="Value" value={picked} options={[{ value, label }]} onChange={setPicked} />` | A list to pick one thing from |
+| `<Choice label="Period" options={[{ value, label }]} values={picked} onChange={setPicked} />` | A row of small buttons to switch things on and off. `single` when only one can be picked |
+| `<Chart option={option} label="What it shows" height={320} />` | A chart. See "Charts" below |
 | `<StateBadge state={satellite.state} />` | The state as a small label. `stateLabel(state)` gives only the words |
 | `<Progress status={status} />` | What a running satellite is doing: step, message, bar. Shows nothing when the state is not `running` |
 | `<Stat value={formatCount(1764)} label="..." note="..." />` | One large number, for the counters on the start page |
@@ -54,14 +60,42 @@ import { Table, Td, Th, Tr } from "../shared/Table";
 The frame around every page (`Layout`, with the SatNOGS credit) is already
 set in `App.tsx`. A page starts with its `PageHeader`.
 
+## Charts (`Chart.tsx`, `chartTheme.ts`)
+
+Charts are drawn with ECharts. `Chart` takes an ECharts option and follows
+the width of its box. Build the option with the pieces of `chartTheme.ts`,
+so every chart has the same axes, grid lines, tooltip and colours:
+
+```ts
+import { axisLook, CHART, referenceLineLook, tooltipLook } from "../shared/chartTheme";
+
+const option = {
+  tooltip: { ...tooltipLook(), trigger: "item" },
+  xAxis: { type: "time", ...axisLook() },
+  yAxis: { type: "value", ...axisLook("Voltage (mV)") },
+  series: [{ type: "scatter", data: points, itemStyle: { color: CHART.accent } }],
+};
+```
+
+- `CHART` holds the colours of `src/index.css` as values, because a chart
+  cannot use CSS classes. `CHART.sunlit`, `CHART.penumbra` and
+  `CHART.eclipse` mean the same in every chart.
+- One value axis per chart. Two measures get two charts.
+- Text in a chart is `CHART.ink` or `CHART.muted`, never a series colour.
+- A chart type or component that is not registered at the top of `Chart.tsx`
+  draws nothing. Add it there.
+- `utcMillis(time)` of `format.ts` turns a UTC time of the contract into the
+  number a time axis needs. Set `useUTC: true` in the option.
+
 ## Times and numbers (`format.ts`)
 
 ```ts
-import { formatCount, formatUtc, formatUtcDay, formatValue } from "../shared/format";
+import { formatAmount, formatCount, formatUtc, formatUtcDay, formatValue } from "../shared/format";
 
 formatUtc("2026-12-18T13:05:00Z")   // "2026-12-18 13:05 UTC"
 formatUtcDay("2026-12-18T13:05:00Z") // "2026-12-18"
 formatCount(25330)                   // "25,330"
+formatAmount(1, "duplicate")         // "1 duplicate", and "3 duplicates" for 3
 formatValue(7412.123)                // "7,412.12"
 ```
 

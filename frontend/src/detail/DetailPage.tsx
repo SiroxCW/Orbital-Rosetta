@@ -10,11 +10,14 @@ import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
 import { StateBadge } from "../shared/StateBadge";
-import { decoderAddress } from "./api";
+import { decoderAddress, getDecoded } from "./api";
 import type { Detail } from "./api";
 import { FieldTable } from "./FieldTable";
-import { useDetail } from "./hooks";
+import { useDetail, useLoaded } from "./hooks";
+import { SumEvidence } from "./SumEvidence";
+import { SunlightEvidence } from "./SunlightEvidence";
 import { TextPanel } from "./TextPanel";
+import { Timeline } from "./Timeline";
 
 /** The detail view of one satellite. Owner: Adrian (WORK.md, section 4). */
 export function DetailPage() {
@@ -66,6 +69,8 @@ function SatelliteDetail({ norad }: { norad: number }) {
         )}
       </Panel>
 
+      <DecodedCharts norad={norad} detail={detail} />
+
       <TextPanel
         norad={norad}
         what="report"
@@ -95,6 +100,35 @@ function SatelliteDetail({ norad }: { norad: number }) {
         )}
       </Panel>
     </div>
+  );
+}
+
+/** The charts that are drawn from decoded.csv. */
+function DecodedCharts({ norad, detail }: { norad: number; detail: Detail }) {
+  const { fields, has } = detail;
+  // The file is complete once it exists, and the pipeline replaces it as a
+  // whole. The time of the result tells when that happened.
+  const wanted = has.decoded && fields !== null;
+  const decoded = useLoaded(wanted ? (signal) => getDecoded(norad, signal) : null, [norad, fields?.generated]);
+  if (!wanted) {
+    return (
+      <Panel title="Decoded values">
+        <EmptyState>The pipeline has not written decoded values for this satellite.</EmptyState>
+      </Panel>
+    );
+  }
+  if (decoded.error !== null) {
+    return <ErrorNote>{decoded.error}</ErrorNote>;
+  }
+  if (decoded.value === null || fields === null) {
+    return <p className="text-sm text-muted">Loading the decoded values.</p>;
+  }
+  return (
+    <>
+      <SumEvidence fields={fields.fields} table={decoded.value} />
+      <SunlightEvidence fields={fields.fields} table={decoded.value} />
+      <Timeline fields={fields.fields} table={decoded.value} />
+    </>
   );
 }
 
