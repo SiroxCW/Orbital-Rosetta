@@ -37,9 +37,16 @@ class Model(Protocol):
 
     provider: str
     name: str
+    # How hard the model is asked to think, in words for the log and the report.
+    effort: str
 
     def ask(self, instructions: str, question: str) -> Answer:
         """Sends one question and returns the JSON object the model answered with."""
+
+
+def model_note(model: Model) -> str:
+    """One line for log.md and report.md: who judged in this run."""
+    return f"Model provider: {model.provider}. Model: {model.name}. Effort: {model.effort}."
 
 
 def json_object(text: str) -> dict[str, Any]:
@@ -57,9 +64,10 @@ def json_object(text: str) -> dict[str, Any]:
 class ProviderModel:
     """Asks the chosen provider. Counts its requests, so one run cannot spend without limit."""
 
-    def __init__(self, provider: str, name: str, send: Callable[[str, str], Reply]) -> None:
+    def __init__(self, provider: str, name: str, effort: str, send: Callable[[str, str], Reply]) -> None:
         self.provider = provider
         self.name = name
+        self.effort = effort
         self._send = send
         self.requests = 0
 

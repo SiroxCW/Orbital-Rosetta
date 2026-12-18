@@ -19,7 +19,7 @@ from backend.pipeline.feasibility import (
 )
 from backend.pipeline.inputs import Message, read_messages, read_satellite_name
 from backend.pipeline.ksy import TypeLayout, decoder_id, ksy_text, type_layouts
-from backend.pipeline.model import Model
+from backend.pipeline.model import Model, model_note
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder, write_text
 from backend.pipeline.physics import DecodedColumn, match_against_physics
 from backend.pipeline.providers import model_from_config
@@ -61,7 +61,7 @@ def check_model_access(model: Model, status: StatusWriter, log: Log) -> None:
     Any JSON object passes. The model sometimes declines this question because it holds no
     measurements, and such an answer shows access just as well. `ask` raises on everything else.
     """
-    log.note(f"Model provider: {model.provider}. Model: {model.name}.")
+    log.note(model_note(model))
     status.running(1, f"Asking model {model.name} whether it is reachable.")
     answer = model.ask(MODEL_INSTRUCTIONS, 'This is an access test. Answer with {"access": "ok"}.')
     tokens = "" if answer.total_tokens is None else f" ({answer.total_tokens} tokens)"
@@ -188,7 +188,7 @@ def run_steps(
         sorted_messages.types,
         sorted_messages.labels,
         fields.fields,
-        f"Model provider: {model.provider}. Model: {model.name}.",
+        model_note(model),
     )
     layouts = write_outputs(norad, sorted_messages, columns, fields, report, status, log)
     decoder = run_decoder_test(norad, sorted_messages, layouts, report, status, log)

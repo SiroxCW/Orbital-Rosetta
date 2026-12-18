@@ -2,7 +2,8 @@
 
 `provider` is `grok` or `claude`. Without it, Grok is used. Each provider has
 its own two entries: the key (`grok`, `claude`) and the model name
-(`grok_model`, `claude_model`). A key is never printed, logged or put into an
+(`grok_model`, `claude_model`). `claude_effort` is optional and is sent to
+Claude as the effort level. A key is never printed, logged or put into an
 error text.
 """
 
@@ -11,8 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from backend.pipeline.claude import ClaudeSender, make_client
+from backend.pipeline.claude import EFFORT_LEVELS, ClaudeSender, make_client
 from backend.pipeline.errors import PipelineError
+from backend.pipeline.grok import EFFORT_NOTE as GROK_EFFORT_NOTE
 from backend.pipeline.grok import GrokSender
 from backend.pipeline.inputs import REPO_ROOT
 from backend.pipeline.model import ProviderModel
@@ -20,6 +22,7 @@ from backend.pipeline.model import ProviderModel
 CONFIG_PATH = REPO_ROOT / "config.json"
 PROVIDERS = ("grok", "claude")
 DEFAULT_PROVIDER = "grok"
+NO_CLAUDE_EFFORT = "not set (the model's default applies)"
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,8 @@ class Settings:
     provider: str
     key: str
     model_name: str
+    # Only for Claude. None: the entry is not set and nothing is sent.
+    claude_effort: str | None
 
 
 def read_config(path: Path) -> dict[str, Any]:
@@ -52,13 +57,20 @@ def read_settings(path: Path = CONFIG_PATH) -> Settings:
         raise PipelineError(
             f"{path.name} needs the keys {provider} and {provider}_model, because the provider is {provider}."
         )
-    return Settings(provider, key.strip(), model_name.strip())
+    effort = claude_effort(config, path) if provider == "claude" else None
+    return Settings(provider, key.strip(), model_name.strip(), effort)
+
+
+def claude_effort(config: dict[str, Any], path: Path) -> str | None:
+    effort = config.get("claude_effort")
+    if effort is not None and effort not in EFFORT_LEVELS:
+        raise PipelineError(f'{path.name}: "claude_effort" must be one of {", ".join(EFFORT_LEVELS)}, or be left out.')
+    return effort
 
 
 def model_from_config(path: Path = CONFIG_PATH) -> ProviderModel:
     settings = read_settings(path)
     if settings.provider == "claude":
-        send = ClaudeSender(make_client(settings.key), settings.model_name)
-    else:
-        send = GrokSender(settings.key, settings.model_name)
-    return ProviderModel(settings.provider, settings.model_name, send)
+        send = ClaudeSender(make_client(settings.key), settings.model_name, settings.claude_effort)
+        return ProviderModel("claude", settings.model_name, settings.claude_effort or NO_CLAUDE_EFFORT, send)
+    return ProviderModel("grok", settings.model_name, GROK_EFFORT_NOTE, GrokSender(settings.key, settings.model_name))
