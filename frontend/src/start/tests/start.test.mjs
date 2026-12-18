@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { setImmediate } from "node:timers/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
@@ -10,99 +9,121 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 import failure from "../../../../contracts/examples/api/error.json" with { type: "json" };
 import running from "../../../../contracts/examples/results/99999/status.json" with { type: "json" };
 
-const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
+// Render the real page and shared components offline, replacing only hook responses
+// and recording the primary action passed to the shared button.
+const vite = await createServer({
+  server: { middlewareMode: true, ws: false, watch: null },
+  plugins: [{
+    name: "start-page-fixtures",
+    enforce: "pre",
+    resolveId(id, importer) {
+      if (!importer?.endsWith("/start/StartPage.tsx")) return;
+      if (id === "../shared/hooks" || id === "../shared/Button") return "\0fixtures";
+    },
+    load(id) {
+      if (id !== "\0fixtures") return;
+      return `
+        import { createElement } from "react";
+        import { Button as SharedButton } from "/src/shared/Button.tsx";
+        export { ButtonLink } from "/src/shared/Button.tsx";
+        export const fixture = {};
+        export const useSatellites = () => fixture.shortlist;
+        export const useStatus = (norad) => {
+          fixture.selected = norad;
+          return fixture.status;
+        };
+        export function Button(props) {
+          if (props.variant === "primary" && !props.disabled) fixture.start = props.onClick;
+          return createElement(SharedButton, props);
+        }
+      `;
+    },
+  }],
+});
 after(() => vite.close());
-const { loadShortlist, track } = await vite.ssrLoadModule("/src/start/satellites.ts");
-const { Counters, SatelliteCard } = await vite.ssrLoadModule("/src/start/StartPage.tsx");
+const { StartPage } = await vite.ssrLoadModule("/src/start/StartPage.tsx");
+const { fixture } = await vite.ssrLoadModule("\0fixtures");
 const [decoded, unchecked] = example.satellites;
 
-function card(entry) {
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SatelliteCard, { entry })));
+function page({ list = example, error = null, status = null, statusError = null } = {}) {
+  fixture.selected = null;
+  fixture.start = null;
+  fixture.calls = [];
+  fixture.shortlist = { list, error, reload: () => fixture.calls.push("reload") };
+  fixture.status = { status, error: statusError, decode: () => fixture.calls.push("decode") };
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(StartPage)));
 }
 
-test("top counters credit SatNOGS and count only decoded rows", () => {
-  const render = (entries) => renderToStaticMarkup(createElement(Counters, { entries }));
-  const html = render(example.satellites);
-  for (const value of ["1,764", "210", "SatNOGS", "15 December 2026", ">1</dd>"]) {
+test("header and counters credit SatNOGS and count only decoded shortlist rows", () => {
+  const html = page();
+  for (const value of ["1,764", "210", "SatNOGS", "15 December 2026", ">1</p>", "Decoded by Orbital Rosetta"]) {
     assert.ok(html.includes(value));
   }
-  assert.match(render([unchecked]), />0<\/dd>/);
+  assert.match(html, /<h1[^>]*>Satellites<\/h1>/);
+  assert.match(html, /aria-pressed="true"/);
+  assert.match(html, /aria-pressed="false"/);
+  assert.doesNotMatch(html, /neutral-\d+|bg-white/);
+  assert.equal(fixture.selected, decoded.norad);
 });
 
-test("card actions, progress and provenance follow all six states", () => {
-  const view = card(decoded);
+test("decoded card links to detail and shows formatted result provenance", () => {
+  const view = page();
   assert.ok(view.includes(decoded.name));
   assert.ok(view.includes(`>${decoded.message_count}</dd>`));
   assert.ok(view.includes(`href="/satellite/${decoded.norad}"`));
   assert.ok(view.includes(decoded.result.source));
-  assert.ok(view.includes(decoded.result.generated));
+  assert.ok(view.includes(decoded.result.generated.slice(0, 16).replace("T", " ") + " UTC"));
   assert.match(view, />View data</);
-  assert.match(card(unchecked), />Unknown</);
-  for (const state of ["not_checked", "ready", "failed", "running", "not_decodable"]) {
-    const html = card({ ...unchecked, state, status: running });
-    if (state === "running" || state === "not_decodable") assert.doesNotMatch(html, /<button|<a /);
-    else assert.ok(html.includes(state === "failed" ? ">Try again<" : ">Decode<"));
-    if (state === "running") assert.ok(html.includes(running.step_name));
-    if (["running", "failed", "not_decodable"].includes(state)) assert.ok(html.includes(running.message));
+});
+
+test("loading, unavailable and empty shortlists never select an example satellite", () => {
+  assert.match(page({ list: null }), /Loading shortlist/);
+  assert.equal(fixture.selected, null);
+  const unavailable = page({ list: null, error: failure.error });
+  assert.match(unavailable, /role="alert"/);
+  assert.ok(unavailable.includes(failure.error));
+  assert.equal(fixture.selected, null);
+  const empty = page({ list: { ...example, satellites: [] } });
+  assert.match(empty, /No satellites are on the shortlist/);
+  assert.match(empty, />0<\/p>/);
+  assert.equal(fixture.selected, null);
+  assert.doesNotMatch(empty, /View data|>Decode<|Example-Sat/);
+});
+
+test("missing orbits and message counts stay unknown", () => {
+  const html = page({ list: { ...example, satellites: [unchecked] } });
+  assert.match(html, /No orbit records/);
+  assert.match(html, />unknown<\/dd>/);
+  assert.equal(fixture.selected, unchecked.norad);
+});
+
+test("decode and retry invoke the status hook and immediately reload the list", () => {
+  for (const state of ["not_checked", "ready", "failed"]) {
+    const html = page({ status: { ...running, state } });
+    assert.ok(html.includes(state === "failed" ? ">Try again<" : ">Decode<"));
+    assert.doesNotMatch(html, /View data/);
+    if (state === "failed") assert.ok(html.includes(running.message));
+    fixture.start();
+    assert.deepEqual(fixture.calls, ["decode", "reload"]);
   }
 });
 
-test("a result made by hand is labelled and not counted as decoded by the app", () => {
-  const manual = { ...decoded, result: { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" } };
-  assert.match(renderToStaticMarkup(createElement(Counters, { entries: [manual] })), />0<\/dd>/);
-  const view = card(manual);
-  assert.ok(view.includes("Manual test from 16 December 2026"));
-  assert.ok(view.includes("not by a run of this app"));
-  assert.ok(!view.includes("Decoded by the pipeline"));
-  assert.match(view, />View data</);
+test("running shows the shared progress step or stage until step one arrives", () => {
+  const html = page({ status: running });
+  assert.ok(html.includes(`Step ${running.step} of 6: ${running.step_name}`));
+  assert.ok(html.includes(running.message));
+  for (const stage of ["download", "orbit", "pipeline"]) {
+    const view = page({ status: { ...running, stage, step: null, step_name: null } });
+    assert.ok(view.includes(stage[0].toUpperCase() + stage.slice(1)));
+    assert.ok(view.includes(running.message));
+    assert.doesNotMatch(view, /Step null|>Decode<|View data|Try again/);
+  }
 });
 
-test("shortlist uses the API first and identifies the contract fallback", async (t) => {
-  const { signal } = new AbortController();
-  const fetch = t.mock.method(globalThis, "fetch", () => Response.json(example));
-  assert.deepEqual(await loadShortlist(signal), { satellites: example.satellites, illustrative: false });
-  assert.equal(fetch.mock.calls[0].arguments[0], "/api/satellites");
-  fetch.mock.mockImplementation(() => Response.json({ ...example, satellites: [] }));
-  assert.deepEqual(await loadShortlist(signal), { satellites: example.satellites, illustrative: true });
-  fetch.mock.mockImplementation(() => Promise.reject(new Error("Offline")));
-  assert.equal((await loadShortlist(signal)).illustrative, true);
-});
-
-test("decode polls every two seconds until decoded, then refreshes result details", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
-  const calls = [];
-  t.mock.method(globalThis, "fetch", (path, { method }) => {
-    calls.push(`${method} ${path}`);
-    if (method === "POST") return Response.json(running, { status: 202 });
-    if (path === "/api/satellites") return Response.json(example);
-    return Response.json(calls.length === 2 ? running : { ...running, state: decoded.state });
-  });
-  const row = { ...decoded, state: unchecked.state, result: null };
-  await track(row, true, new AbortController().signal, (change) => Object.assign(row, change));
-  assert.equal(row.status.step_name, running.step_name);
-  t.mock.timers.tick(1999);
-  assert.equal(calls.length, 1);
-  t.mock.timers.tick(1);
-  await setImmediate();
-  assert.equal(calls.length, 2);
-  t.mock.timers.tick(2000);
-  await setImmediate();
-  t.mock.timers.tick(4000);
-  assert.equal(row.state, decoded.state);
-  assert.deepEqual(row.result, decoded.result);
-  assert.deepEqual(calls, [
-    `POST /api/satellites/${row.norad}/decode`,
-    `GET /api/satellites/${row.norad}/status`,
-    `GET /api/satellites/${row.norad}/status`,
-    "GET /api/satellites",
-  ]);
-});
-
-test("a rejected decode exposes the API error and releases the button", async (t) => {
-  t.mock.method(globalThis, "fetch", () => Response.json(failure, { status: 404 }));
-  const row = { ...unchecked };
-  await track(row, true, new AbortController().signal, (change) => Object.assign(row, change));
-  assert.equal(row.error, failure.error);
-  assert.equal(row.pending, false);
-  assert.equal(row.state, unchecked.state);
+test("non-decodable satellites explain why, and hook errors preserve the last response", () => {
+  const html = page({ status: { ...running, state: "not_decodable" }, statusError: failure.error });
+  assert.ok(html.includes(running.message));
+  assert.ok(html.includes(failure.error));
+  assert.match(html, /role="alert"/);
+  assert.doesNotMatch(html, />Decode<|View data|Try again/);
 });

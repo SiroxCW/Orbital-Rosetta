@@ -4,9 +4,11 @@ import { degreesLat, degreesLong } from "satellite.js";
 import type { Texture } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+import type { Satellite } from "../shared/api";
+import { EmptyState } from "../shared/EmptyState";
+import { formatCount, formatValue } from "../shared/format";
 import { positions } from "./positions";
-import type { Satellite } from "./satellites";
-import { earth, marker, type GlobeColours } from "./textures";
+import { earth, marker } from "./textures";
 
 interface GlobeProps {
   satellites: Satellite[];
@@ -67,45 +69,20 @@ export function SatelliteDots({ dots, selected, select, maps }: SceneProps & {
   ));
 }
 
-interface Theme {
-  colours: GlobeColours;
-  /** For the marker of the selected satellite. */
-  accent: string;
-}
-
-// The colours of src/index.css. The globe is a drawing, so it cannot use
-// CSS classes and reads the values instead.
-function readTheme(element: HTMLElement): Theme {
-  const theme = getComputedStyle(element);
-  const colour = (name: string) => {
-    const value = theme.getPropertyValue(`--color-${name}`).trim();
-    if (value === "") throw new Error(`The theme has no colour "${name}".`);
-    return value;
-  };
-  return {
-    // Lighter than on the flat maps: the light on the sphere darkens them,
-    // and the sea has to stand out from the page behind it.
-    colours: { backgroundColor: colour("axis"), borderTopColor: colour("muted"), color: colour("ink") },
-    accent: colour("accent"),
-  };
-}
-
-function Scene({ dots, selected, select, theme }: SceneProps & { theme: Theme }) {
+function Scene({ dots, selected, select }: SceneProps) {
   const maps = useMemo(() => ({
-    surface: earth(theme.colours),
-    active: marker({ ...theme.colours, color: theme.accent }, true),
-    normal: marker(theme.colours, false),
-  }), [theme]);
+    surface: earth(),
+    active: marker(true),
+    normal: marker(false),
+  }), []);
   useEffect(() => () => Object.values(maps).forEach((map) => map.dispose()), [maps]);
 
   return (
     <>
       <Camera focus={dots.find((dot) => dot.norad === selected) ?? dots[0]} />
-      <ambientLight intensity={2.3} />
-      <directionalLight position={[3, 4, 2]} intensity={1.1} />
       <mesh onClick={(event) => event.stopPropagation()}>
         <sphereGeometry args={[1, 96, 64]} />
-        <meshLambertMaterial map={maps.surface} />
+        <meshBasicMaterial map={maps.surface} toneMapped={false} />
       </mesh>
       <SatelliteDots dots={dots} selected={selected} select={select} maps={maps} />
     </>
@@ -113,28 +90,25 @@ function Scene({ dots, selected, select, theme }: SceneProps & { theme: Theme })
 }
 
 export default function Globe({ satellites, selected, select }: GlobeProps) {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const theme = useMemo(() => element && readTheme(element), [element]);
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 5000);
     return () => clearInterval(timer);
   }, []);
   const dots = useMemo(() => positions(satellites, time), [satellites, time]);
+  if (!dots.length) return <EmptyState>No current positions could be calculated.</EmptyState>;
   const current = dots.find((dot) => dot.norad === selected);
   return (
-    <figure ref={setElement} className="text-center">
+    <figure className="text-center">
       <div className="mx-auto aspect-square max-w-md cursor-grab active:cursor-grabbing">
-        {theme && (
-          <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
-            <Scene dots={dots} selected={selected} select={select} theme={theme} />
-          </Canvas>
-        )}
+        <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
+          <Scene dots={dots} selected={selected} select={select} />
+        </Canvas>
       </div>
       <figcaption className="space-y-1 text-sm text-muted">
-        <p className="tabular-nums">
+        <p className="text-ink tabular-nums">
           {current
-            ? `${degreesLat(current.latitude).toFixed(2)}° lat · ${degreesLong(current.longitude).toFixed(2)}° lon · ${Math.round(current.height)} km`
+            ? `${formatValue(degreesLat(current.latitude))}° lat · ${formatValue(degreesLong(current.longitude))}° lon · ${formatCount(Math.round(current.height))} km`
             : "No orbit position available for this satellite."}
         </p>
         <p>Estimated from orbit records. Drag to rotate.</p>

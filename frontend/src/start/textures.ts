@@ -1,5 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 
+import { CHART } from "../shared/chartTheme";
 import { flatLand } from "../shared/land";
 
 function texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
@@ -14,17 +15,13 @@ function texture(width: number, height: number, draw: (context: CanvasRenderingC
   return map;
 }
 
-/** The colours of the globe: the sea, the land, and the lines and markers. */
-export type GlobeColours = Pick<CSSStyleDeclaration, "backgroundColor" | "borderTopColor" | "color">;
-
-// The map and the markers take their colours from the theme, so they follow it.
-export function earth(style: GlobeColours) {
+export function earth() {
   return texture(2048, 1024, (context) => {
     const { width, height } = context.canvas;
-    context.fillStyle = style.backgroundColor;
+    context.fillStyle = CHART.raised;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = style.borderTopColor;
-    context.strokeStyle = style.color;
+    context.fillStyle = CHART.axis;
+    context.strokeStyle = CHART.ink;
     // flatLand: a coast that crosses the 180th meridian or runs around a
     // pole would otherwise be drawn as a streak across the whole texture.
     for (const polygon of flatLand()) {
@@ -57,7 +54,7 @@ export function earth(style: GlobeColours) {
   });
 }
 
-export function marker(style: GlobeColours, active: boolean) {
+export function marker(active: boolean) {
   return texture(128, 128, (context) => {
     function circle(radius: number, color: string) {
       context.beginPath();
@@ -65,8 +62,8 @@ export function marker(style: GlobeColours, active: boolean) {
       context.fillStyle = color;
       context.fill();
     }
-    if (active) circle(60, style.color);
-    circle(active ? 48 : 32, style.backgroundColor);
-    circle(active ? 31 : 23, style.color);
+    if (active) circle(60, CHART.ink);
+    circle(active ? 48 : 32, CHART.surface);
+    circle(active ? 36 : 23, active ? CHART.accent : CHART.ink);
   });
 }
