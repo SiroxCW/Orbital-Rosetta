@@ -61,7 +61,7 @@ Adrian writes them into WORK.md.
 | `fetch <norad>` | Max | SatNOGS, SatChecker | `data/<norad>/frames.csv`, `tle_history.json`, `meta.json` |
 | `orbit <norad>` | Simon | `frames.csv`, `tle_history.json` | `data/<norad>/orbit_context.csv` |
 | `pipeline <norad> check` | Philipp | `frames.csv`, `orbit_context.csv` | `results/<norad>/status.json`, `log.md` |
-| `pipeline <norad>` | Philipp | `frames.csv`, `orbit_context.csv` | everything in `results/<norad>/` |
+| `pipeline <norad>` | Philipp | `frames.csv`, `orbit_context.csv`, `name` from `meta.json` | everything in `results/<norad>/` |
 
 - Exit code 0 means: finished, and every file it writes is complete and
   valid. Any other exit code means failure, with the reason in one line on
@@ -124,7 +124,7 @@ Schema: `schemas/tle_history.schema.json`.
 - A record that the orbit library rejects is skipped. The next closest one
   is used instead.
 
-### `data/<norad>/meta.json` (Max writes; the API reads)
+### `data/<norad>/meta.json` (Max writes; the API reads; the pipeline reads `name`)
 
 Example: `examples/data/99999/meta.json`. Schema: `schemas/meta.schema.json`.
 
@@ -132,6 +132,10 @@ Example: `examples/data/99999/meta.json`. Schema: `schemas/meta.schema.json`.
 - `first_message_utc` and `last_message_utc` are the earliest and the latest
   time in `frames.csv`.
 - `source` is `api` or `export`.
+- The pipeline reads this file for one purpose only: it copies `name` into
+  the key `satellite` of `fields.json`. It reads no other key, and it never
+  gives the name to the model. If the file is missing or `name` is empty,
+  the pipeline writes `NORAD <number>` instead, for example `NORAD 61784`.
 
 ### `data/<norad>/orbit_context.csv` (Simon writes; Philipp and the API read)
 
