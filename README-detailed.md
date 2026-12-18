@@ -144,7 +144,7 @@ In today's version the model judges and plain code does everything else, includi
 
 The model cannot add a field of its own. The evidence text of a field is built from the measured numbers, and the model's reason is added to it. Every judgment is written to the agent log.
 
-The model is Grok or Claude. `config.json` says which one a run uses. The log and the report of every run name the provider and the model.
+The model is Grok or Claude. `config.json` says which one a run uses. The log and the report of every run name the provider, the model and the effort level.
 
 ## What the user sees
 
@@ -231,6 +231,7 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 - Starts from already received and demodulated messages. No radio signal processing.
 - Values with no physical signature, such as software flags or settings, cannot be identified from physics alone. Most satellites will be decoded in part, not in full.
 - Today's version runs three tests. On SamSat-Ionosphere it named 16 fields, where the manual test found 37.
+- The tool does not yet recognise filler values. Where a part gives no reading, as a solar input in shadow, the raw number is shown as if it were a measurement.
 - Low satellites change their orbit quickly, so the orbit history has to be dense enough for the whole period.
 - Often one or a few stations supply most messages. Live data then covers only parts of the orbit.
 - Timestamps come from volunteer stations and can be wrong.
