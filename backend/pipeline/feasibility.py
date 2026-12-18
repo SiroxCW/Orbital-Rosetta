@@ -12,14 +12,11 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from backend.pipeline.errors import PipelineError
-from backend.pipeline.framing import radio_header_length
+from backend.pipeline.framing import is_text, radio_header_length, split
 from backend.pipeline.grok import Model
 from backend.pipeline.inputs import Message
 
 MIN_MESSAGES = 1000
-# A message counts as text when it has at least this many bytes after the
-# radio header and all of them are printable characters.
-MIN_TEXT_LENGTH = 4
 ALREADY_TEXT_SHARE = 0.9
 # A byte position is "steady" when it carries less than half of the
 # information a random byte would carry over that many messages.
@@ -91,11 +88,7 @@ class Verdict:
 
 
 def body_of(message: Message) -> bytes:
-    return message.raw[radio_header_length(message.raw) :]
-
-
-def is_text(body: bytes) -> bool:
-    return len(body) >= MIN_TEXT_LENGTH and all(0x20 <= byte <= 0x7E or byte in (0x0A, 0x0D) for byte in body)
+    return split(message.raw)[1]
 
 
 def entropy_bits(counts: Counter) -> float:
