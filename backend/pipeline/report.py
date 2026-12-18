@@ -47,7 +47,7 @@ def unknown_list(types: list[MessageType], fields: list[dict[str, Any]], labels:
     analysed = {message_type.label for message_type in types}
     others = sum(label not in analysed for label in labels)
     if others:
-        lines.append(f"- {others} messages belong to types that were not analysed: text, too few messages, or no radio header.")
+        lines.append(f"- {others} messages belong to types that were not analysed: text or too few messages.")
     lines.append("- Values without a physical signature, such as flags and settings, cannot be identified by these tests.")
     return lines
 
