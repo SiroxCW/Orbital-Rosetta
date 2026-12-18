@@ -10,7 +10,7 @@ import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
-import { StateBadge } from "../shared/StateBadge";
+import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 import { decoderAddress, getDecoded, getOrbit } from "./api";
 import type { Detail } from "./api";
 import { DecodeReveal } from "./DecodeReveal";
@@ -54,11 +54,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
         subtitle={<Messages detail={detail} />}
         aside={
           <div className="flex flex-wrap items-center gap-2">
-            {manual !== null && (
-              <span className="rounded-full border border-warning px-2.5 py-0.5 text-xs font-semibold text-warning">
-                ▲ Manual test
-              </span>
-            )}
+            {manual !== null && <ManualTestBadge />}
             <StateBadge state={status.state} />
           </div>
         }

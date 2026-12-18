@@ -1,6 +1,11 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 
+import { Button, ButtonLink } from "../shared/Button";
+import { ErrorNote } from "../shared/ErrorNote";
+import { formatCount, formatUtc, formatUtcLongDay } from "../shared/format";
+import { Notice } from "../shared/Notice";
+import { Progress } from "../shared/Progress";
+import { ManualTestBadge, Spinner, StateBadge } from "../shared/StateBadge";
 import { loadShortlist, track, type Entry } from "./satellites";
 
 const Globe = lazy(() => import("./Globe"));
@@ -14,89 +19,119 @@ class GlobeBoundary extends Component<{ children: ReactNode }> {
   }
 
   render() {
-    if (this.state.failed) return <p>Globe unavailable. Select a satellite from the list.</p>;
-    return <Suspense fallback={<p role="status">Loading globe…</p>}>{this.props.children}</Suspense>;
+    if (this.state.failed) {
+      return <p className="text-sm text-muted">Globe unavailable. Select a satellite from the list.</p>;
+    }
+    const loading = (
+      <p role="status" className="text-sm text-muted">
+        Loading globe…
+      </p>
+    );
+    return <Suspense fallback={loading}>{this.props.children}</Suspense>;
   }
 }
 
-const labels = {
-  not_checked: "Not checked",
-  ready: "Ready",
-  running: "Running",
-  decoded: "Decoded",
-  not_decodable: "Not decodable",
-  failed: "Failed",
-};
+/** A result that a person made by hand. It is shown, but it is not this app's work. */
+function isManual(entry: Entry): boolean {
+  return entry.result?.source === "reference";
+}
 
 export function Counters({ entries }: { entries: Entry[] }) {
-  const decoded = entries.filter((entry) => entry.state === "decoded").length;
+  const decoded = entries.filter((entry) => entry.state === "decoded" && !isManual(entry)).length;
   return (
     <header>
-      <dl className="grid grid-cols-3 gap-3">
+      <dl className="grid gap-3 sm:grid-cols-3">
         {[
-          ["Sending messages", "1,764"],
+          ["Satellites sending messages", "1,764"],
           ["Already readable", "210"],
           ["Decoded by Orbital Rosetta", entries.length ? String(decoded) : "—"],
         ].map(([label, value]) => (
-          <div key={label} className="flex flex-col-reverse justify-end gap-1">
-            <dt className="text-sm text-neutral-600">{label}</dt>
-            <dd className="text-2xl font-semibold tabular-nums sm:text-4xl">{value}</dd>
+          <div key={label} className="flex flex-col-reverse justify-end gap-1 rounded-lg border border-line bg-surface p-5">
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="text-3xl font-semibold sm:text-4xl">{value}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-sm text-neutral-600">
-        Sending and readable counts: <a className="underline" href="https://db.satnogs.org/stats/">SatNOGS</a>
+      <p className="mt-3 text-sm text-muted">
+        Sending and readable counts:{" "}
+        <a className="text-accent underline" href="https://db.satnogs.org/stats/">
+          SatNOGS
+        </a>
         {" · "}15 December 2026
       </p>
     </header>
   );
 }
 
-const action = "inline-block cursor-pointer rounded-lg bg-neutral-900 px-5 py-2 font-semibold text-white disabled:opacity-60";
+/** Who made the result that "View data" opens, and when. */
+function Provenance({ entry }: { entry: Entry }) {
+  const { result } = entry;
+  if (!result) return null;
+  const made = <time dateTime={result.generated}>{formatUtc(result.generated)}</time>;
+  if (isManual(entry)) {
+    return (
+      <p className="rounded-md border border-warning px-3 py-2 text-sm">
+        <span className="font-semibold text-warning">
+          <span aria-hidden="true">▲ </span>Manual test from {formatUtcLongDay(result.generated)}.
+        </span>{" "}
+        Made by hand, not by a run of this app. Result made: {made}.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted">
+      Decoded by the pipeline of this app. {formatCount(result.field_count)}{" "}
+      {result.field_count === 1 ? "field" : "fields"} identified. Result made: {made}.
+    </p>
+  );
+}
 
 export function SatelliteCard({ entry, decode }: { entry: Entry; decode: () => void }) {
-  const { norad, name, message_count, state, status, result, pending, error } = entry;
+  const { norad, name, message_count, state, status, pending, error } = entry;
   return (
-    <section aria-live="polite" className="space-y-4 rounded-xl border border-neutral-200 p-5">
+    <section aria-live="polite" className="space-y-4 rounded-lg border border-line bg-surface p-5">
       <div>
-        <p className="text-sm text-neutral-600">NORAD {norad}</p>
+        <p className="text-sm text-muted">NORAD {norad}</p>
         <h2 className="text-2xl font-semibold wrap-anywhere">{name}</h2>
       </div>
-      <dl className="space-y-2">
+      <dl className="space-y-2 text-sm">
         <div className="flex justify-between gap-2">
-          <dt>Messages</dt>
+          <dt className="text-muted">Messages</dt>
           <dd className="tabular-nums">{message_count?.toLocaleString("en-US") ?? "Unknown"}</dd>
         </div>
-        <div className="flex justify-between gap-2">
-          <dt>State</dt>
-          <dd>{labels[state]}</dd>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-muted">State</dt>
+          <dd className="flex flex-wrap justify-end gap-2">
+            {isManual(entry) && <ManualTestBadge />}
+            <StateBadge state={state} />
+          </dd>
         </div>
       </dl>
-      {state === "running" && (
-        <div>
-          <progress aria-label="Decoding" className="w-full" />
-          <p className="font-semibold">{status?.step_name ?? status?.stage}</p>
-        </div>
+      {state === "running" &&
+        (status?.state === "running" ? (
+          <Progress status={status} />
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm font-semibold text-accent-strong">
+            <Spinner />
+            Running
+          </p>
+        ))}
+      {(state === "not_decodable" || state === "failed") && status?.message && (
+        <p className="text-sm wrap-anywhere text-muted">{status.message}</p>
       )}
-      {(state === "running" || state === "not_decodable" || state === "failed") && status?.message && (
-        <p className="wrap-anywhere">{status.message}</p>
-      )}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {state === "decoded" && (
         <>
-          {result && (
-            <div className="text-sm text-neutral-600">
-              <p>Source: {result.source}</p>
-              <p>Generated: <time dateTime={result.generated}>{result.generated}</time></p>
-            </div>
-          )}
-          <Link className={action} to={`/satellite/${norad}`}>View data</Link>
+          <Provenance entry={entry} />
+          <ButtonLink variant="primary" to={`/satellite/${norad}`}>
+            View data
+          </ButtonLink>
         </>
       )}
       {(state === "not_checked" || state === "ready" || state === "failed") && (
-        <button className={action} disabled={pending} onClick={decode}>
+        <Button variant="primary" disabled={pending} onClick={decode}>
           {state === "failed" ? "Try again" : "Decode"}
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -140,24 +175,36 @@ export function StartPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <Counters entries={entries} />
-      {illustrative && <p role="status">Live shortlist unavailable. Showing illustrative example data.</p>}
-      <div className="grid items-start gap-6 border-t border-neutral-200 pt-6 md:grid-cols-2 lg:grid-cols-[1fr_1.35fr_1fr]">
+      {illustrative && (
+        <Notice title="Illustrative example data">
+          Live shortlist unavailable. The satellites below are made-up examples, not real results.
+        </Notice>
+      )}
+      <div className="grid items-start gap-6 border-t border-line pt-6 md:grid-cols-2 lg:grid-cols-[1fr_1.35fr_1fr]">
         <section className="min-w-0 md:row-span-2">
           <h1 className="mb-3 text-2xl font-semibold">Satellites</h1>
-          {!entries.length && <p role="status">Loading shortlist…</p>}
+          {!entries.length && (
+            <p role="status" className="text-sm text-muted">
+              Loading shortlist…
+            </p>
+          )}
           <ul className="space-y-2">
-            {entries.map(({ norad, name, state }) => (
-              <li key={norad}>
+            {entries.map((entry) => (
+              <li key={entry.norad}>
                 <button
-                  aria-pressed={norad === selected}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-neutral-200 px-4 py-3 text-left hover:underline aria-pressed:border-neutral-900 aria-pressed:ring-1"
-                  onClick={() => select(norad)}
+                  type="button"
+                  aria-pressed={entry.norad === selected}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-left transition-colors hover:bg-raised aria-pressed:border-accent aria-pressed:bg-raised"
+                  onClick={() => select(entry.norad)}
                 >
                   <span className="wrap-anywhere">
-                    <span className="block font-semibold">{name}</span>
-                    <span className="text-sm text-neutral-600">NORAD {norad}</span>
+                    <span className="block font-semibold">{entry.name}</span>
+                    <span className="text-sm text-muted">NORAD {entry.norad}</span>
                   </span>
-                  <span className="shrink-0 text-sm">{labels[state]}</span>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <StateBadge state={entry.state} />
+                    {isManual(entry) && <ManualTestBadge />}
+                  </span>
                 </button>
               </li>
             ))}

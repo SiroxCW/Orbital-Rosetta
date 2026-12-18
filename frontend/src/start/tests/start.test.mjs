@@ -47,6 +47,16 @@ test("card actions, progress and provenance follow all six states", () => {
   }
 });
 
+test("a result made by hand is labelled and not counted as decoded by the app", () => {
+  const manual = { ...decoded, result: { ...decoded.result, source: "reference", generated: "2026-12-16T09:00:00Z" } };
+  assert.match(renderToStaticMarkup(createElement(Counters, { entries: [manual] })), />0<\/dd>/);
+  const view = card(manual);
+  assert.ok(view.includes("Manual test from 16 December 2026"));
+  assert.ok(view.includes("not by a run of this app"));
+  assert.ok(!view.includes("Decoded by the pipeline"));
+  assert.match(view, />View data</);
+});
+
 test("shortlist uses the API first and identifies the contract fallback", async (t) => {
   const { signal } = new AbortController();
   const fetch = t.mock.method(globalThis, "fetch", () => Response.json(example));

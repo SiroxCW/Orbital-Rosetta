@@ -1,6 +1,7 @@
 import example from "../../../contracts/examples/api/satellites.json";
+import type { State, Status } from "../shared/api";
 
-type State = "not_checked" | "ready" | "running" | "decoded" | "not_decodable" | "failed";
+export type { Status };
 
 export interface Satellite {
   norad: number;
@@ -9,14 +10,6 @@ export interface Satellite {
   state: State;
   tle: { epoch_utc: string; line1: string; line2: string } | null;
   result: { source: string; generated: string; field_count: number } | null;
-}
-
-export interface Status {
-  norad: number;
-  state: State;
-  stage: "download" | "orbit" | "pipeline" | null;
-  step_name: string | null;
-  message: string;
 }
 
 export interface Entry extends Satellite {

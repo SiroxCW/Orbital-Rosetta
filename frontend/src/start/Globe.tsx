@@ -6,7 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { positions } from "./positions";
 import type { Satellite } from "./satellites";
-import { earth, marker } from "./textures";
+import { earth, marker, type GlobeColours } from "./textures";
 
 interface GlobeProps {
   satellites: Satellite[];
@@ -67,12 +67,35 @@ export function SatelliteDots({ dots, selected, select, maps }: SceneProps & {
   ));
 }
 
-function Scene({ dots, selected, select, style }: SceneProps & { style: CSSStyleDeclaration }) {
+interface Theme {
+  colours: GlobeColours;
+  /** For the marker of the selected satellite. */
+  accent: string;
+}
+
+// The colours of src/index.css. The globe is a drawing, so it cannot use
+// CSS classes and reads the values instead.
+function readTheme(element: HTMLElement): Theme {
+  const theme = getComputedStyle(element);
+  const colour = (name: string) => {
+    const value = theme.getPropertyValue(`--color-${name}`).trim();
+    if (value === "") throw new Error(`The theme has no colour "${name}".`);
+    return value;
+  };
+  return {
+    // Lighter than on the flat maps: the light on the sphere darkens them,
+    // and the sea has to stand out from the page behind it.
+    colours: { backgroundColor: colour("axis"), borderTopColor: colour("muted"), color: colour("ink") },
+    accent: colour("accent"),
+  };
+}
+
+function Scene({ dots, selected, select, theme }: SceneProps & { theme: Theme }) {
   const maps = useMemo(() => ({
-    surface: earth(style),
-    active: marker(style, true),
-    normal: marker(style, false),
-  }), [style]);
+    surface: earth(theme.colours),
+    active: marker({ ...theme.colours, color: theme.accent }, true),
+    normal: marker(theme.colours, false),
+  }), [theme]);
   useEffect(() => () => Object.values(maps).forEach((map) => map.dispose()), [maps]);
 
   return (
@@ -91,7 +114,7 @@ function Scene({ dots, selected, select, style }: SceneProps & { style: CSSStyle
 
 export default function Globe({ satellites, selected, select }: GlobeProps) {
   const [element, setElement] = useState<HTMLElement | null>(null);
-  const style = useMemo(() => element && getComputedStyle(element), [element]);
+  const theme = useMemo(() => element && readTheme(element), [element]);
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 5000);
@@ -100,15 +123,15 @@ export default function Globe({ satellites, selected, select }: GlobeProps) {
   const dots = useMemo(() => positions(satellites, time), [satellites, time]);
   const current = dots.find((dot) => dot.norad === selected);
   return (
-    <figure ref={setElement} className="border-neutral-200 bg-white text-center text-neutral-900">
+    <figure ref={setElement} className="text-center">
       <div className="mx-auto aspect-square max-w-md cursor-grab active:cursor-grabbing">
-        {style && (
+        {theme && (
           <Canvas camera={initialCamera} frameloop="demand" dpr={[1, 2]}>
-            <Scene dots={dots} selected={selected} select={select} style={style} />
+            <Scene dots={dots} selected={selected} select={select} theme={theme} />
           </Canvas>
         )}
       </div>
-      <figcaption className="space-y-1 text-sm text-neutral-600">
+      <figcaption className="space-y-1 text-sm text-muted">
         <p className="tabular-nums">
           {current
             ? `${degreesLat(current.latitude).toFixed(2)}° lat · ${degreesLong(current.longitude).toFixed(2)}° lon · ${Math.round(current.height)} km`
