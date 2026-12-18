@@ -3,6 +3,10 @@
 Code groups by payload length and finds bytes near the start that take only
 a few values. Whether such a byte is a type marker (it selects the layout of
 the rest) or just a value is a judgment, so the model decides it.
+
+A message without an AX.25 radio header has nothing to remove, so the whole
+message is its payload. Such messages are grouped by length in the same way,
+but in groups of their own, apart from the messages with a header.
 """
 
 import json
@@ -21,10 +25,16 @@ MARKER_MIN_SHARE = 0.03
 MIN_GROUP_SIZE = 200
 SAMPLES_PER_VALUE = 2
 SAMPLE_BYTES = 28
+# Start of the labels of binary messages: with a radio header, and without one.
+HEADED_PREFIX = "len"
+HEADERLESS_PREFIX = "noheader_len"
+HEADED_GROUPING = "They were grouped by payload length (the bytes after the\nradio header)."
+HEADERLESS_GROUPING = (
+    "These messages have no radio header, so the whole message is the\npayload. They were grouped by its length."
+)
 
 QUESTION = """\
-A satellite sends several kinds of message. They were grouped by payload length (the bytes after the
-radio header). In each group, the listed offsets near the start of the payload take only a few
+A satellite sends several kinds of message. {grouping} In each group, the listed offsets near the start of the payload take only a few
 values. Decide for each group which of these offsets are type markers: bytes that select how the
 rest of the payload is laid out, such as a message type.
 A byte that is just a value with few states (a flag, a mode, the high byte of a number, a sign
@@ -42,21 +52,38 @@ Answer with this JSON object:
 
 @dataclass(frozen=True)
 class LengthGroup:
-    """All binary messages with a radio header and one payload length."""
+    """All binary messages of one payload length, either with or without a radio header."""
 
     length: int
     members: list[Parsed]
     # offset -> how often each value occurs there, for offsets that may be type markers
     marker_candidates: dict[int, dict[int, int]]
+    # What code alone calls this group, for example `len70`.
+    label: str
+    has_header: bool
 
 
 def base_label(parsed: Parsed) -> str:
     """The type of a message as far as code alone can tell."""
     if parsed.is_text:
         return "text" if parsed.header else "text_no_header"
-    if not parsed.header:
-        return "no_header"
-    return f"len{len(parsed.payload)}"
+    return f"{HEADED_PREFIX if parsed.header else HEADERLESS_PREFIX}{len(parsed.payload)}"
+
+
+def is_binary_label(label: str) -> bool:
+    """True for the label of a binary message, which is grouped by its length."""
+    return label.startswith((HEADED_PREFIX, HEADERLESS_PREFIX))
+
+
+def has_no_header(label: str) -> bool:
+    return label.startswith(HEADERLESS_PREFIX)
+
+
+def group_words(label: str) -> str:
+    """The label of a length group in words, for the log and the report."""
+    if has_no_header(label):
+        return f"Message length {label.removeprefix(HEADERLESS_PREFIX)} B without a radio header"
+    return f"Payload length {label.removeprefix(HEADED_PREFIX)} B"
 
 
 def marker_candidates(members: list[Parsed]) -> dict[int, dict[int, int]]:
@@ -72,14 +99,15 @@ def marker_candidates(members: list[Parsed]) -> dict[int, dict[int, int]]:
 
 def length_groups(parsed_messages: list[Parsed]) -> list[LengthGroup]:
     """The groups large enough to analyse, largest first."""
-    by_length: dict[int, list[Parsed]] = {}
+    by_label: dict[str, list[Parsed]] = {}
     for parsed in parsed_messages:
-        if base_label(parsed).startswith("len") and not parsed.duplicate:
-            by_length.setdefault(len(parsed.payload), []).append(parsed)
+        label = base_label(parsed)
+        if is_binary_label(label) and not parsed.duplicate:
+            by_label.setdefault(label, []).append(parsed)
     groups = [
-        LengthGroup(length, members, marker_candidates(members))
-        for length, members in by_length.items()
-        if length > 0 and len(members) >= MIN_GROUP_SIZE
+        LengthGroup(len(members[0].payload), members, marker_candidates(members), label, bool(members[0].header))
+        for label, members in by_label.items()
+        if members[0].payload and len(members) >= MIN_GROUP_SIZE
     ]
     return sorted(groups, key=lambda group: -len(group.members))
 
@@ -124,14 +152,10 @@ def checked_markers(data: dict[str, Any], groups: list[LengthGroup]) -> dict[int
     return markers
 
 
-def judge_markers(
-    groups: list[LengthGroup], model: Model, instructions: str
+def ask_about_markers(
+    asked: list[LengthGroup], grouping: str, model: Model, instructions: str
 ) -> dict[int, tuple[list[int], str]] | None:
-    """Asks the model which candidate offsets are type markers. None when it gave no usable answer."""
-    asked = [group for group in groups if group.marker_candidates]
-    if not asked:
-        return {}
-    question = QUESTION.format(groups=json.dumps([describe(group) for group in asked], indent=1))
+    question = QUESTION.format(grouping=grouping, groups=json.dumps([describe(group) for group in asked], indent=1))
     for _ in range(2):
         markers = checked_markers(model.ask(instructions, question).data, asked)
         if markers is not None:
@@ -139,11 +163,34 @@ def judge_markers(
     return None
 
 
-def type_labels(parsed_messages: list[Parsed], markers: dict[int, list[int]]) -> list[str]:
-    """The frame_type of every message: its length group plus the values of that group's markers."""
+def judge_markers(
+    groups: list[LengthGroup], model: Model, instructions: str
+) -> dict[str, tuple[list[int], str]] | None:
+    """Asks the model which candidate offsets are type markers. None when it gave no usable answer.
+
+    Returns group label -> (marker offsets, reason). Groups with and without a radio header are
+    asked about apart, because the same length can occur in both.
+    """
+    judged: dict[str, tuple[list[int], str]] = {}
+    for has_header, grouping in ((True, HEADED_GROUPING), (False, HEADERLESS_GROUPING)):
+        asked = [group for group in groups if group.marker_candidates and group.has_header == has_header]
+        if not asked:
+            continue
+        markers = ask_about_markers(asked, grouping, model, instructions)
+        if markers is None:
+            return None
+        judged |= {group.label: markers[group.length] for group in asked if group.length in markers}
+    return judged
+
+
+def type_labels(parsed_messages: list[Parsed], markers: dict[str, list[int]]) -> list[str]:
+    """The frame_type of every message: its length group plus the values of that group's markers.
+
+    `markers` holds, for the label of a length group, the offsets of its marker bytes.
+    """
     labels = []
     for parsed in parsed_messages:
         label = base_label(parsed)
-        offsets = markers.get(len(parsed.payload), []) if label.startswith("len") else []
+        offsets = markers.get(label, [])
         labels.append(label + "".join(f"_{parsed.payload[offset]:02x}" for offset in offsets))
     return labels

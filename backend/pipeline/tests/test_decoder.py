@@ -33,7 +33,7 @@ ORBIT = {
     "rx_lon": "2.0",
     "rx_alt_km": "500.0",
 }
-MARKERS = {6: [0]}
+MARKERS = {"len6": [0]}
 COLUMNS = [
     DecodedColumn("battery_voltage_v", "len6_01", 1, "u16 BE", 0.001),
     DecodedColumn("uptime_s", "len6_01", 3, "u24 LE", 1.0),
@@ -179,6 +179,7 @@ def test_decoder_that_fails_its_test_is_removed_and_the_report_says_so(
     result = run.run_decoder_test(
         EXAMPLE_NORAD,
         sorted_messages,
+        COLUMNS,
         layouts,
         lambda decoder_note: notes.append(decoder_note),
         StatusWriter(EXAMPLE_NORAD),
@@ -197,6 +198,7 @@ def test_without_fields_no_decoder_is_written_or_tested(results: Path) -> None:
     result = run.run_decoder_test(
         EXAMPLE_NORAD,
         sorted_messages,
+        [],
         [],
         lambda decoder_note: notes.append(decoder_note),
         StatusWriter(EXAMPLE_NORAD),
