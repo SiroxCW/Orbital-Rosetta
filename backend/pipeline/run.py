@@ -5,7 +5,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable
 
-from backend.pipeline.decoded import write_decoded
+from backend.pipeline.decoded import decoded_values, write_decoded
 from backend.pipeline.errors import PipelineError
 from backend.pipeline.feasibility import (
     MIN_MESSAGES,
@@ -18,6 +18,7 @@ from backend.pipeline.feasibility import (
 from backend.pipeline.grok import GrokModel, Model
 from backend.pipeline.inputs import Message, read_messages, read_satellite_name
 from backend.pipeline.outputs import FieldsFile, Log, StatusWriter, results_folder
+from backend.pipeline.physics import DecodedColumn, match_against_physics
 from backend.pipeline.sorting import Sorted, sort_messages
 
 MODEL_INSTRUCTIONS = (
@@ -92,10 +93,18 @@ def remove_old_results(norad: int) -> None:
         (results_folder(norad) / name).unlink(missing_ok=True)
 
 
-def write_outputs(norad: int, sorted_messages: Sorted, fields: FieldsFile, status: StatusWriter, log: Log) -> None:
+def write_outputs(
+    norad: int,
+    sorted_messages: Sorted,
+    columns: list[DecodedColumn],
+    fields: FieldsFile,
+    status: StatusWriter,
+    log: Log,
+) -> None:
     status.running(5, "Writing the decoded values of all messages.")
     log.step(5)
-    write_decoded(results_folder(norad) / "decoded.csv", sorted_messages.parsed, sorted_messages.labels, {})
+    values = decoded_values(sorted_messages.parsed, sorted_messages.labels, columns)
+    write_decoded(results_folder(norad) / "decoded.csv", sorted_messages.parsed, sorted_messages.labels, values)
     log.note(f"Wrote decoded.csv with {len(sorted_messages.parsed)} rows and {len(fields.fields)} identified fields.")
 
 
@@ -113,12 +122,9 @@ def run_steps(
     remove_old_results(norad)
     sorted_messages = sort_messages(messages, model, MODEL_INSTRUCTIONS, status, log)
     fields = FieldsFile(norad, read_satellite_name(norad), sorted_messages.layout_notes)
-    write_outputs(norad, sorted_messages, fields, status, log)
-    status.finish(
-        "decoded",
-        f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages. "
-        "The physics tests are not built yet.",
-    )
+    columns = match_against_physics(sorted_messages.types, model, MODEL_INSTRUCTIONS, fields, status, log)
+    write_outputs(norad, sorted_messages, columns, fields, status, log)
+    status.finish("decoded", f"The run finished: {len(fields.fields)} fields identified in {len(messages)} messages.")
 
 
 def run(

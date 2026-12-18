@@ -1,0 +1,183 @@
+"""Step 4, first test: values that add up. And the way from a finding to a field."""
+
+import json
+import random
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from backend.pipeline.candidates import MessageType, build_type
+from backend.pipeline.decoded import FIXED_COLUMNS, decoded_values, write_decoded
+from backend.pipeline.findings import checked_judgments, column_name, formula_factor
+from backend.pipeline.framing import parse_all
+from backend.pipeline.inputs import Message
+from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
+from backend.pipeline.physics import match_against_physics
+from backend.pipeline.sums import sum_findings
+from backend.pipeline.tests.helpers import EXAMPLE_NORAD, FixedModel, checked_files, run_contract_check
+
+RADIO_HEADER = bytes.fromhex("8A9082A0988A608A9082A682606103F0")
+START = datetime(2026, 1, 1)
+ORBIT = {
+    "frame_utc": "2026-01-01 00:00:00",
+    "time_quality": "ok",
+    "rx_illum": "sunlit",
+    "rx_lat": "1.0",
+    "rx_lon": "2.0",
+    "rx_alt_km": "500.0",
+}
+
+
+def battery_type(count: int = 400, broken: int = 0) -> MessageType:
+    """Messages with a noise byte, two cell voltages and their sum as pack voltage (u16 LE).
+
+    In the first `broken` messages the pack voltage does not fit the cells.
+    """
+    generator = random.Random(3)
+    messages = []
+    for row in range(count):
+        cell_1 = 3600 + generator.randrange(-200, 200)
+        cell_2 = 3650 + generator.randrange(-200, 200)
+        pack = cell_1 + cell_2 + (500 if row < broken else 0)
+        payload = bytes([generator.randrange(256)]) + b"".join(
+            value.to_bytes(2, "little") for value in (pack, cell_1, cell_2, generator.randrange(65536))
+        )
+        time = START + timedelta(seconds=40 * row)
+        messages.append(Message(row, RADIO_HEADER + payload, "TEST-JN88ee", time, ORBIT))
+    return build_type("len9", parse_all(messages))
+
+
+@pytest.fixture
+def results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("ROSETTA_RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setenv("ROSETTA_DATA_DIR", str(tmp_path / "data"))
+    return tmp_path / "results" / str(EXAMPLE_NORAD)
+
+
+def names(*triples: tuple[str, str | None, str, str]) -> dict:
+    readings = [
+        {"role": role, "name": name, "unit": unit, "formula": formula, "confidence": "high", "note": ""}
+        for role, name, unit, formula in triples
+    ]
+    return {"findings": [{"id": 0, "reason": "Two cells in series.", "readings": readings}]}
+
+
+NAMED = names(
+    ("part 1", "battery cell 1 voltage", "mV", "raw"),
+    ("part 2", "battery cell 2 voltage", "mV", "raw"),
+    ("total", "battery pack voltage", "V", "raw / 1000"),
+)
+
+
+# --- the test itself ---------------------------------------------------------
+
+
+def test_cells_that_add_up_to_the_pack_are_found_at_the_right_offsets() -> None:
+    (finding,) = sum_findings(battery_type())
+    assert [(reading.role, reading.candidate.offset, reading.candidate.kind) for reading in finding.readings] == [
+        ("part 1", 3, "u16 LE"),
+        ("part 2", 5, "u16 LE"),
+        ("total", 1, "u16 LE"),
+    ]
+    assert finding.measured == {"share_of_messages_where_the_parts_add_up": 1.0}
+    assert "adds up to the value at offset 1 in 100.0% of 400 messages" in finding.readings[0].evidence
+
+
+def test_a_sum_that_holds_in_too_few_messages_is_no_finding() -> None:
+    assert sum_findings(battery_type(broken=40)) == []
+    assert len(sum_findings(battery_type(broken=4))) == 1
+
+
+def test_a_copy_plus_a_value_near_zero_is_no_sum() -> None:
+    generator = random.Random(5)
+    messages = []
+    for row in range(400):
+        value = 3000 + generator.randrange(1000)
+        parts = (value, generator.randrange(2), value)
+        payload = b"".join(part.to_bytes(2, "little") for part in parts)
+        messages.append(Message(row, RADIO_HEADER + payload, "TEST", START + timedelta(seconds=40 * row), ORBIT))
+    assert sum_findings(build_type("len6", parse_all(messages))) == []
+
+
+# --- from a finding to a field -----------------------------------------------
+
+
+def test_formulas_other_than_raw_times_or_divided_by_a_number_are_refused() -> None:
+    assert formula_factor("raw") == 1.0
+    assert formula_factor("raw / 1000") == 0.001
+    assert formula_factor("raw * 2.5") == 2.5
+    for formula in ("raw + 3", "raw / 0", "2 * raw", "__import__('os')", ""):
+        assert formula_factor(formula) is None
+
+
+def test_model_answer_must_fit_the_findings() -> None:
+    findings = sum_findings(battery_type())
+    assert len(checked_judgments(NAMED, findings)) == 3
+    assert checked_judgments(names(("offset 9", "made up", "V", "raw")), findings) is None
+    assert checked_judgments(names(("total", "pack", "V", "raw ** 2")), findings) is None
+    assert checked_judgments({"findings": [{"id": 5, "reason": "x", "readings": []}]}, findings) is None
+
+
+def test_column_names_are_plain_and_never_used_twice() -> None:
+    taken: set[str] = set()
+    assert column_name("Battery pack voltage", "mV", taken) == "battery_pack_voltage_mv"
+    assert column_name("Battery pack voltage", "mV", taken) == "battery_pack_voltage_mv_2"
+    assert column_name("3.3 V rail", "", taken) == "value_3_3_v_rail"
+
+
+def run_physics(results: Path, model: FixedModel) -> tuple[FieldsFile, list]:
+    fields = FieldsFile(EXAMPLE_NORAD, "Test-Sat", ["made for a test"])
+    log = Log(EXAMPLE_NORAD, "test")
+    columns = match_against_physics([battery_type()], model, "instructions", fields, StatusWriter(EXAMPLE_NORAD), log)
+    return fields, columns
+
+
+def test_named_findings_become_fields_with_evidence_that_keep_the_schema(results: Path) -> None:
+    fields, _ = run_physics(results, FixedModel([NAMED]))
+    written = json.loads((results / "fields.json").read_text(encoding="utf-8"))["fields"]
+    assert [field["name"] for field in written] == [
+        "battery cell 1 voltage",
+        "battery cell 2 voltage",
+        "battery pack voltage",
+    ]
+    assert written[2]["columns"] == ["battery_pack_voltage_v"]
+    assert written[2]["formula"] == "raw / 1000"
+    assert written[2]["evidence"].startswith("Equals the sum of the values at offset 3 and 5 in 100.0% of 400 messages")
+    assert "Named by model fixed-test-model: Two cells in series." in written[2]["evidence"]
+    assert {field["independent"] for field in written} == {"yes"}
+    assert checked_files(run_contract_check(EXAMPLE_NORAD, results.parent.parent))["fields.json"] == "ok"
+
+
+def test_what_the_model_cannot_name_stays_unknown(results: Path) -> None:
+    unnamed = names(("part 1", None, "raw", "raw"), ("part 2", None, "raw", "raw"), ("total", None, "raw", "raw"))
+    fields, _ = run_physics(results, FixedModel([unnamed]))
+    assert [field["name"] for field in fields.fields] == [
+        "part 1 at offset 3 (meaning unknown)",
+        "part 2 at offset 5 (meaning unknown)",
+        "total at offset 1 (meaning unknown)",
+    ]
+    assert {field["confidence"] for field in fields.fields} == {"none"}
+    assert all("Named by model" not in field["evidence"] for field in fields.fields)
+
+
+def test_two_unusable_answers_keep_the_findings_as_unknown(results: Path) -> None:
+    fields, _ = run_physics(results, FixedModel([{"findings": "?"}, {"oops": 1}]))
+    assert {field["confidence"] for field in fields.fields} == {"none"}
+    assert "no usable names" in (results / "log.md").read_text(encoding="utf-8")
+    assert checked_files(run_contract_check(EXAMPLE_NORAD, results.parent.parent))["fields.json"] == "ok"
+
+
+def test_every_column_named_in_fields_exists_in_decoded_with_the_formula_applied(results: Path) -> None:
+    fields, columns = run_physics(results, FixedModel([NAMED]))
+    message_type = battery_type()
+    labels = ["len9"] * len(message_type.members)
+    values = decoded_values(message_type.members, labels, columns)
+    write_decoded(results / "decoded.csv", message_type.members, labels, values)
+    lines = (results / "decoded.csv").read_text(encoding="utf-8").splitlines()
+    header = lines[0].split(",")
+    assert header[: len(FIXED_COLUMNS)] == FIXED_COLUMNS
+    assert all(column in header for field in fields.fields for column in field["columns"])
+    first = dict(zip(header, lines[1].split(",")))
+    cells = int(first["battery_cell_1_voltage_mv"]) + int(first["battery_cell_2_voltage_mv"])
+    assert float(first["battery_pack_voltage_v"]) == pytest.approx(cells / 1000)
