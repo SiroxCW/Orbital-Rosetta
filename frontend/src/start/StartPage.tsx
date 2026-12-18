@@ -10,12 +10,12 @@ import { GlobeBoundary } from "../shared/GlobeBoundary";
 import { useSatellites, useStatus } from "../shared/hooks";
 import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
-import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
 import { Stat } from "../shared/Stat";
 import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
+const SatelliteScene = lazy(() => import("./SatelliteScene"));
 
 /** A result that a person made by hand. It is shown, but it is not this app's work. */
 function isManual(satellite: Satellite): boolean {
@@ -107,7 +107,9 @@ export function StartPage() {
   const { list, error, reload } = useSatellites();
   const [selected, setSelected] = useState<number>();
   const [query, setQuery] = useState("");
+  const [orbit, setOrbit] = useState(false);
   const satellites = list?.satellites ?? [];
+  const hasOrbit = satellites.some((satellite) => satellite.tle);
   const matches = satellites.length > 1 ? matchingSatellites(satellites, query) : satellites;
   function select(norad: number) {
     setSelected(norad);
@@ -127,77 +129,87 @@ export function StartPage() {
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-      <div className={current ? "grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : ""}>
-        <div className="contents md:block md:min-w-0 md:space-y-6">
-          {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
+    <div className={current ? "flight-deck grid items-center gap-x-6 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]" : ""}>
+        {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
             next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
-          <Panel title="Satellites" aside={list && (
-            <span role="status" className="text-sm tabular-nums text-muted">
-              {query && `${formatCount(matches.length)} of `}{formatCount(satellites.length)}
-            </span>
-          )}>
-            {!list && !error && <p role="status" className="text-sm text-muted">Loading shortlist…</p>}
-            {!current && (list || error) && (
-              <EmptyState>{error ? "The shortlist is unavailable." : "No satellites are on the shortlist."}</EmptyState>
-            )}
-            {satellites.length > 1 && (
-              <input
-                type="search"
-                aria-label="Find a satellite by name or NORAD ID"
-                placeholder="Search by name or NORAD ID"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter" && matches.length) select(matches[0].norad);
-                  if (event.key === "Escape") setQuery("");
-                }}
-                className="mb-3 w-full rounded-md border border-axis bg-page px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline-accent"
-              />
-            )}
-            {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
-            <ul className="max-h-60 divide-y divide-line overflow-y-auto">
-              {matches.map((satellite) => (
-                <li key={satellite.norad} className="flex items-center">
-                  <button
-                    type="button"
-                    aria-pressed={satellite.norad === current?.norad}
-                    className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
-                    onClick={() => select(satellite.norad)}
-                  >
-                    <span className="wrap-anywhere">
-                      <span className="block font-semibold">{satellite.name}</span>
-                      <span className="text-xs text-muted">NORAD {satellite.norad}</span>
-                    </span>
-                    <span className="flex flex-wrap justify-end gap-2">
-                      {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
-                      <StateBadge state={satellite.state} />
-                    </span>
-                  </button>
-                  {(satellite.state === "decoded" || isManual(satellite)) && (
-                    <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
-                      className="px-3 py-3 text-sm whitespace-nowrap text-accent-strong hover:underline focus-visible:-outline-offset-2">
-                      Details →
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        </div>
         {current && (
-          <section className="min-w-0 max-md:order-[-1]" aria-label="Satellite positions">
-            {satellites.some((satellite) => satellite.tle) ? (
-              <GlobeBoundary>
-                <Globe satellites={satellites} selected={current.norad} select={select} />
-              </GlobeBoundary>
-            ) : (
-              <EmptyState>No orbit records are available for the shortlist.</EmptyState>
+          <section className="min-w-0 py-2" aria-label="Satellite viewer">
+            {hasOrbit && (
+              <div className="mb-2 flex justify-center gap-6 text-sm">
+                {["3D satellite", "Orbit forecast"].map((label, i) => (
+                  <button key={label} aria-pressed={orbit === (i === 1)} onClick={() => setOrbit(i === 1)}
+                    className="border-b-2 border-transparent py-2 text-muted hover:text-ink aria-pressed:border-accent aria-pressed:text-accent-strong">
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
+            <GlobeBoundary key={String(orbit)}>
+              {orbit && hasOrbit ? <Globe satellites={satellites} selected={current.norad} select={select} /> : <SatelliteScene />}
+            </GlobeBoundary>
+            {!hasOrbit && <p className="text-center text-sm text-muted">No orbit records are available for the shortlist.</p>}
           </section>
         )}
       </div>
-      <div className="mt-6 grid border-t border-line sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent max-sm:[&>div]:p-3">
+      <section className="mt-5 border-t border-line pt-4">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <h2 className="text-lg font-semibold">Satellites</h2>
+          {list && (
+            <span role="status" className="text-sm tabular-nums text-muted">
+              {query && `${formatCount(matches.length)} of `}{formatCount(satellites.length)}
+            </span>
+          )}
+          {!list && !error && <p role="status" className="text-sm text-muted">Loading shortlist…</p>}
+          {!current && (list || error) && (
+            <EmptyState>{error ? "The shortlist is unavailable." : "No satellites are on the shortlist."}</EmptyState>
+          )}
+          {satellites.length > 1 && (
+            <input
+              type="search"
+              aria-label="Find a satellite by name or NORAD ID"
+              placeholder="Search by name or NORAD ID"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter" && matches.length) select(matches[0].norad);
+                if (event.key === "Escape") setQuery("");
+              }}
+              className="w-full rounded-md border border-axis bg-page px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline-accent sm:ml-auto sm:w-72"
+            />
+          )}
+          {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
+        </div>
+        <ul className="max-h-60 divide-y divide-line overflow-y-auto">
+          {matches.map((satellite) => (
+            <li key={satellite.norad} className="flex items-center">
+              <button
+                type="button"
+                aria-pressed={satellite.norad === current?.norad}
+                className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 border-l-2 border-transparent px-3 py-3 text-left text-sm text-ink hover:bg-raised focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:bg-raised motion-safe:transition-colors"
+                onClick={() => select(satellite.norad)}
+              >
+                <span className="flex flex-col wrap-anywhere sm:flex-row sm:items-center sm:gap-6">
+                  <span className="block font-semibold sm:min-w-44">{satellite.name}</span>
+                  <span className="text-xs text-muted">NORAD {satellite.norad}</span>
+                  {satellite.message_count !== null && <span className="hidden text-sm text-muted sm:inline">{formatCount(satellite.message_count)} messages</span>}
+                </span>
+                <span className="flex flex-wrap justify-end gap-2">
+                  {isManual(satellite) && satellite.state === "decoded" && <ManualTestBadge />}
+                  <StateBadge state={satellite.state} />
+                </span>
+              </button>
+              {(satellite.state === "decoded" || isManual(satellite)) && (
+                <Link to={`/satellite/${satellite.norad}`} aria-label={`Details for ${satellite.name}`}
+                  className="px-3 py-3 text-sm whitespace-nowrap text-accent-strong hover:underline focus-visible:-outline-offset-2">
+                  Details →
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="mission-counts mt-6 grid border-t border-line sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent max-sm:[&>div]:p-3">
         <Stat value={formatCount(1764)} label="Sending messages" note={source} />
         <Stat value={formatCount(210)} label="Already readable" note={source} />
         <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />

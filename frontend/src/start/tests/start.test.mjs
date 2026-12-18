@@ -67,6 +67,13 @@ test("header and counters credit SatNOGS and count only decoded shortlist rows",
   assert.equal(fixture.selected, decoded.norad);
 });
 
+test("the illustrative satellite opens first with forecast available on demand", () => {
+  const html = page();
+  assert.match(html, /aria-pressed="true"[^>]*>3D satellite</);
+  assert.match(html, /aria-pressed="false"[^>]*>Orbit forecast</);
+  assert.doesNotMatch(page({ list: { ...example, satellites: [unchecked] } }), /Orbit forecast/);
+});
+
 test("shortlist search handles names, NORAD IDs and no matches without changing the list", () => {
   const rows = example.satellites;
   assert.deepEqual(matchingSatellites(rows, `  ${decoded.name.toUpperCase()}  `), [decoded, unchecked]);

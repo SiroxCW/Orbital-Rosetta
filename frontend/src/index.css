@@ -11,31 +11,32 @@
 */
 @theme {
   /* Surfaces, from back to front. */
-  --color-page: #0b0b0b;
-  --color-surface: #191919;
-  --color-raised: #262626;
+  --color-page: #080c19;
+  --color-surface: #101829;
+  --color-raised: #1b2841;
 
   /* Lines: hairlines and chart grids, then axes and control borders. */
-  --color-line: #303030;
-  --color-axis: #474747;
+  --color-line: #28344c;
+  --color-axis: #51627e;
 
   /* Text. */
-  --color-ink: #efefef;
-  --color-muted: #9c9c9c;
+  --color-ink: #f2f6ff;
+  --color-muted: #a6b6cf;
 
   /* The one colour for links, buttons and whatever is in progress. */
-  --color-accent: #338ced;
-  --color-accent-strong: #6aabf1;
+  --color-accent: #48d5dc;
+  --color-accent-strong: #87e8f4;
+  --color-orchid: #b4a0ff;
 
   /* States. Never the only sign: always together with an icon and a word. */
-  --color-good: #0aac23;
+  --color-good: #58e3a6;
   --color-warning: #fbb315;
   --color-critical: #eb6263;
 
   /* Where the satellite was when a message arrived. */
-  --color-sunlit: #d28e05;
+  --color-sunlit: #ffb753;
   --color-penumbra: #e24d8b;
-  --color-eclipse: #338ced;
+  --color-eclipse: #9986ff;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -85,6 +86,63 @@
   min-width: 0;
   order: -2;
 }
+
+.flight-deck {
+  background: radial-gradient(ellipse at 74% 54%, #34226466, transparent 55%);
+}
+.flight-deck .mission h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); }
+.flight-deck .mission > p { color: var(--color-sunlit); }
+.mission-counts > :first-child > p:first-child { color: var(--color-accent); }
+.mission-counts > :nth-child(2) > p:first-child { color: var(--color-orchid); }
+.mission-counts > :last-child > p:first-child { color: var(--color-sunlit); }
+
+.space-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 1.78;
+  cursor: grab;
+  touch-action: none;
+  background:
+    radial-gradient(ellipse at 30% 85%, #ff865630, transparent 34%),
+    radial-gradient(ellipse at 70% 60%, #3756e440, transparent 65%);
+  mask-image: linear-gradient(90deg, transparent, black 9% 91%, transparent), linear-gradient(black 90%, transparent);
+  mask-composite: intersect;
+}
+.space-stage:active { cursor: grabbing; }
+.space-stage::before, .space-stage::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.space-stage::before {
+  inset: 0;
+  background:
+    radial-gradient(circle at 16% 29%, #fbfcff9c .65px, transparent 1px) 0 0 / 107px 79px,
+    radial-gradient(circle at 61% 85%, #dceafe88 .6px, transparent 1px) 0 0 / 67px 111px,
+    radial-gradient(circle at 52% 45%, #bcbbed77 .5px, transparent 1px) 0 0 / 53px 43px;
+}
+.space-stage::after {
+  width: 180%;
+  height: 85%;
+  left: -35%;
+  top: 85%;
+  transform: rotate(-4deg);
+  border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, var(--color-page) 64%, #162855 85%, #2364a5 94%, #87e8f4 99%, white);
+  box-shadow: 0 -2px 4px #c4f3ff, 0 -7px 20px #408aff, 0 -18px 45px #7157ff66;
+}
+
+.evidence-grid > section {
+  border: 0;
+  background: transparent;
+  padding: .5rem 0;
+}
+.evidence-grid { column-gap: 2rem; }
+.field-readout { color: var(--color-accent-strong); }
+.evidence-grid dl > div:first-child dd { color: var(--color-sunlit); }
+.evidence-grid dl > div:last-child dd { color: var(--color-orchid); }
 
 .mission h1 {
   font-size: clamp(2.25rem, 4.3vw, 4rem);
