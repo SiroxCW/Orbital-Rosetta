@@ -14,14 +14,15 @@ from backend.pipeline.outputs import FieldsFile, Log, StatusWriter
 from backend.pipeline.sums import DESCRIPTION as SUM_DESCRIPTION
 from backend.pipeline.sums import sum_findings
 from backend.pipeline.sunlight import DESCRIPTION as SUNLIGHT_DESCRIPTION
-from backend.pipeline.sunlight import sunlight_findings
+from backend.pipeline.sunlight import lighting_note, sunlight_findings
 
 DEFAULT_MINUTES = 10.0
-# (name shown to the user, what the test looks for, the test)
-TESTS: list[tuple[str, str, Callable[[MessageType], list[Finding]]]] = [
-    ("values that add up", SUM_DESCRIPTION, sum_findings),
-    ("values that follow sunlight and shadow", SUNLIGHT_DESCRIPTION, sunlight_findings),
-    ("values that count up at a steady rate", CLOCK_DESCRIPTION, clock_findings),
+Explain = Callable[[MessageType, int], str]
+# (name shown to the user, what the test looks for, the test, what the log says about each type of message)
+TESTS: list[tuple[str, str, Callable[[MessageType], list[Finding]], Explain | None]] = [
+    ("values that add up", SUM_DESCRIPTION, sum_findings, None),
+    ("values that follow sunlight and shadow", SUNLIGHT_DESCRIPTION, sunlight_findings, lighting_note),
+    ("values that count up at a steady rate", CLOCK_DESCRIPTION, clock_findings, None),
 ]
 
 
@@ -68,6 +69,19 @@ def without_overlap(findings: list[Finding], taken: dict[str, list[tuple[int, in
     return accepted
 
 
+def run_test(
+    test: Callable[[MessageType], list[Finding]], explain: Explain | None, types: list[MessageType], log: Log
+) -> list[Finding]:
+    """The findings of one test in all types. Where the test can explain itself, the log gets a line per type."""
+    findings = []
+    for message_type in types:
+        found = test(message_type)
+        if explain is not None:
+            log.note(explain(message_type, len(found)))
+        findings += found
+    return findings
+
+
 def add_fields(
     findings: list[Finding],
     judgments: dict[tuple[int, str], Judgment],
@@ -110,13 +124,13 @@ def match_against_physics(
     columns: set[str] = set()
     decoded: list[DecodedColumn] = []
     test_notes: list[str] = []
-    for name, description, test in TESTS:
+    for name, description, test, explain in TESTS:
         if deadline.reached():
             test_notes.append(f"Not run, the time limit of {deadline.minutes:g} minutes was reached: {name}.")
             log.note(test_notes[-1])
             continue
         status.running(4, f"Testing {len(types)} types of message for {name}.")
-        findings = without_overlap([finding for message_type in types for finding in test(message_type)], taken)
+        findings = without_overlap(run_test(test, explain, types, log), taken)
         test_notes.append(f"{name.capitalize()}: {len(findings)} findings in {len(types)} types of message.")
         log.note(test_notes[-1])
         if not findings:
