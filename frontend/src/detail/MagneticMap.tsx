@@ -6,7 +6,7 @@ import type { EChartsOption } from "../shared/Chart";
 import { RAMPS, tooltipLook } from "../shared/chartTheme";
 import { formatAmount, formatValue } from "../shared/format";
 import { Panel } from "../shared/Panel";
-import { Select } from "../shared/Select";
+import { FieldPicker } from "./FieldPicker";
 import type { Field, OrbitTable, Table } from "./api";
 import { isDuplicate, isLive, numberAt, timeIsBad, timeIsChecked, valueColumns } from "./records";
 import { worldLook } from "./worldMap";
@@ -69,14 +69,14 @@ function option(
   digits: number,
 ): EChartsOption {
   return {
-    geo: worldLook(),
+    geo: { ...worldLook(), roam: true, silent: false, scaleLimit: { min: 1, max: 10 } },
     tooltip: {
       ...tooltipLook(),
       trigger: "item",
       formatter: (item) => {
         const single = Array.isArray(item) ? item[0] : item;
         const [longitude, latitude, , value] = single.value as number[];
-        return `${formatValue(value, digits)} ${unit}<br>${formatValue(latitude, 1)}° north, ${formatValue(longitude, 1)}° east`;
+        return `${formatValue(value, digits)} ${unit}<br>${formatValue(Math.abs(latitude), 1)}° ${latitude < 0 ? "S" : "N"}, ${formatValue(Math.abs(longitude), 1)}° ${longitude < 0 ? "W" : "E"}`;
       },
     },
     visualMap: {
@@ -101,7 +101,8 @@ function option(
           Math.min(high, Math.max(low, value)),
           value,
         ]),
-        symbolSize: points.length > 2000 ? 3 : 5,
+        symbolSize: points.length > 2000 ? 3 : 7,
+        emphasis: { scale: 2 },
         progressive: 5000,
       },
     ],
@@ -122,6 +123,7 @@ interface ValueMapProps {
 }
 
 function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 }: ValueMapProps) {
+  const [reset, setReset] = useState(0);
   const chart = useMemo(() => {
     if (points.length === 0) {
       return null;
@@ -156,9 +158,10 @@ function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 
           </>
         )}
         <span>· {formatAmount(points.length, "message")}</span>
+        <button className="ml-auto py-1 text-accent-strong" onClick={() => setReset(reset + 1)}>Reset zoom</button>
       </div>
       <div className="overflow-hidden rounded-md border border-line bg-raised">
-        <Chart label={`World map: ${title}`} option={chart.option} aspect={2} />
+        <Chart key={reset} label={`World map: ${title}`} option={chart.option} aspect={2} />
       </div>
       {cut && chart.low !== chart.high && (
         <p className="mt-2 text-xs text-muted">
@@ -187,16 +190,16 @@ function MeasuredMap({ fields, decoded }: { fields: Field[]; decoded: Table }) {
   }
   return (
     <ValueMap
-      title="A decoded value at the same places"
+      title="Decoded readings by location"
       points={shown.points}
       ramp={RAMPS.second}
       unit={shown.info.field.unit === "none" ? "" : shown.info.field.unit}
       cut
       control={
-        <Select
-          label="Value"
+        <FieldPicker
+          label="Map measurement"
           value={shown.info.column}
-          options={columns.map(({ info }) => ({ value: info.column, label: info.label }))}
+          columns={columns.map(({ info }) => info)}
           onChange={setPicked}
         />
       }
@@ -219,25 +222,24 @@ interface MagneticMapProps {
  */
 export function MagneticMap({ orbit, fields, decoded }: MagneticMapProps) {
   const model = useMemo(() => (orbit === null ? [] : modelPoints(orbit)), [orbit]);
-  if (orbit !== null && model.length === 0) {
-    return <p className="text-muted">No magnetic model points are available for these receptions.</p>;
-  }
   return (
     <Panel
       title="Magnetic field along the orbit"
-      note="IGRF predicts field strength at each reception. Compare with live readings on a separate scale. Stored readings are excluded."
+      note="Zoom and drag to explore. Hover over a point for its value and location. The model and decoded readings use different scales."
     >
       {orbit === null ? (
         <p className="text-sm text-muted">Loading the positions.</p>
       ) : (
-        <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
-          <ValueMap
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 min-[960px]:grid-cols-2">
+          {model.length === 0 ? (
+            <p className="text-sm text-muted">No IGRF predictions for these receptions. Decoded readings are not a substitute for the model.</p>
+          ) : <ValueMap
             title="IGRF model: expected field strength"
             points={model}
             ramp={RAMPS.first}
             unit="nT"
             digits={0}
-          />
+          />}
           {fields !== null && decoded !== null && <MeasuredMap fields={fields} decoded={decoded} />}
         </div>
       )}

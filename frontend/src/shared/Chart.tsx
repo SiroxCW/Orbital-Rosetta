@@ -58,7 +58,12 @@ export function Chart({ option, label, height = 320, aspect }: ChartProps) {
     }
     const created = echarts.init(box.current, undefined, { renderer: "canvas" });
     chart.current = created;
-    const observer = new ResizeObserver(() => created.resize());
+    // A tab switch can queue a zero-size notification before React disposes the map.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width && entry.contentRect.height && entry.target.isConnected && !created.isDisposed()) {
+        created.resize();
+      }
+    });
     observer.observe(box.current);
     return () => {
       observer.disconnect();

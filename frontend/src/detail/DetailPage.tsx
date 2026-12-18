@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import type { Status } from "../shared/api";
 import { Button, DownloadLink } from "../shared/Button";
@@ -173,18 +173,27 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
   const values = wantsDecoded && decoded.value?.of === shown ? decoded.value.table : null;
   const hasList = list !== null && list.length > 0;
   const hasOrbit = has.orbit && orbit.error === null;
-  const [picked, setPicked] = useState("");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const frameMatch = /^#bits\/(\d+)$/.exec(location.hash);
+  const picked = frameMatch ? "bits" : location.hash.slice(1);
   const sections = detailSections(detail, hasOrbit, values !== null);
   const active = sections.some(({ id }) => id === picked) ? picked : sections[0]?.id;
   const ready = Boolean(active && (!wantsDecoded || values || decoded.error) && (!hasOrbit || orbit.value));
   useEffect(() => {
-    if (ready && window.location.hash === "#data") {
+    if (ready && (picked === "data" || picked === active)) {
       document.getElementById("data")?.scrollIntoView({ behavior: "instant" });
     }
-  }, [ready]);
+  }, [ready, picked, active, location.key]);
   return (
     <>
-      {active && <a className="inline-block text-sm text-accent-strong hover:underline" href="#data">Explore satellite data ↓</a>}
+      {active && (
+        <nav aria-label="Explore satellite" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+          <Link className="text-accent-strong hover:underline" to="#data">Satellite data ↓</Link>
+          {values && has.frames && <Link className="text-orchid hover:underline" to="#bits">Bit explorer ↓</Link>}
+          {hasOrbit && <Link className="text-sunlit hover:underline" to="#magnetic">Magnetic map ↓</Link>}
+        </nav>
+      )}
       {decoded.error !== null && <ErrorNote>{decoded.error}</ErrorNote>}
       {wantsDecoded && decoded.error === null && values === null && (
         <p className="text-sm text-muted">Loading the decoded values.</p>
@@ -205,10 +214,12 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
       {active && (
         <section id="data" className="data-browser min-w-0 border-t border-line pt-6">
           <h2 className="text-2xl font-semibold tracking-tight">Satellite data</h2>
-          <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} active={active} select={setPicked} />
+          <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} active={active}
+            select={(id) => navigate(`#${id}`, { replace: true })} />
           {list !== null && values !== null && (
             <div hidden={active !== "measurements"}>
-              <Timeline key={`${shown}-${fields?.generated}`} fields={list} table={values} />
+              <Timeline key={`${shown}-${fields?.generated}`} fields={list} table={values}
+                inspect={has.frames ? (row) => navigate(`#bits/${row}`) : undefined} />
             </div>
           )}
           {active === "fields" && fields !== null && hasList && (
@@ -226,9 +237,10 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
               )}
             </Panel>
           )}
-          {active === "map" && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
-          {active === "values" && list !== null && values !== null && (
-            <div id="values"><DecodeReveal norad={norad} fields={list} table={values} /></div>
+          {active === "magnetic" && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
+          {active === "bits" && list !== null && values !== null && (
+            <div id="values"><DecodeReveal key={location.hash} norad={norad} fields={list} table={values}
+              initialRow={frameMatch ? Number(frameMatch[1]) : undefined} /></div>
           )}
           {active === "report" && <TextPanel
             norad={norad}
@@ -277,8 +289,8 @@ function detailSections(detail: Detail, hasOrbit: boolean, hasValues: boolean) {
   return [
     { id: "measurements", label: "Measurements", show: hasValues },
     { id: "fields", label: "Field definitions", show: fields?.fields.length },
-    { id: "values", label: "Messages", show: hasValues },
-    { id: "map", label: "Magnetic map", show: hasOrbit },
+    { id: "bits", label: "Messages & bits", show: hasValues && has.frames },
+    { id: "magnetic", label: "Magnetic map", show: hasOrbit },
     { id: "report", label: "Report", show: has.report },
     { id: "log", label: "Agent log", show: has.log },
     { id: "decoder", label: "Decoder", show: has.decoder },

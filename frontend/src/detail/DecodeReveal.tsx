@@ -65,19 +65,79 @@ function hexLines(hex: string): string[] {
   return lines;
 }
 
-function Received({ frame }: { frame: Frame }) {
+export function byteBits(value: number) {
+  return Array.from({ length: 8 }, (_, i) => (value >> (7 - i)) & 1);
+}
+
+function BitRow({ original, index }: { original: number; index: number }) {
+  const [mask, setMask] = useState(0);
+  const value = original ^ mask;
+  const modified = mask !== 0;
+  return (
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span>Byte {index} · received <code>0x{original.toString(16).padStart(2, "0").toUpperCase()}</code></span>
+        <button disabled={!modified} onClick={() => setMask(0)} className="text-accent-strong">Reset bits</button>
+      </div>
+      <div role="group" aria-label="Experiment with bits" className="my-3 grid grid-cols-8 gap-1">
+        {byteBits(value).map((bit, i) => {
+          const weight = 1 << (7 - i);
+          return (
+            <button key={i} aria-pressed={Boolean(bit)} aria-label={`Bit ${7 - i}, weight ${weight}`}
+              onClick={() => setMask((current) => current ^ weight)}
+              className="group rounded-md border border-line bg-raised py-2 font-mono hover:border-accent aria-pressed:bg-accent aria-pressed:text-page">
+              <span className="block text-xl font-bold">{bit}</span>
+              <span className="block text-xs opacity-80">{weight}</span>
+            </button>
+          );
+        })}
+      </div>
+      <output className="flex flex-wrap items-center gap-3 font-mono">
+        <span className="text-accent-strong">{byteBits(value).join("")}</span>
+        <span className="text-orchid">0x{value.toString(16).padStart(2, "0").toUpperCase()}</span>
+        <span>{value} unsigned</span>
+        <span>{value >= 128 ? value - 256 : value} signed</span>
+      </output>
+      <p className={`mt-2 text-xs ${modified ? "text-warning" : "text-muted"}`}>
+        {modified ? "What-if only · Received bytes and decoded values are unchanged." : "Toggle a bit to see its weight. Bit 7 is on the left."}
+      </p>
+    </div>
+  );
+}
+
+export function Received({ frame }: { frame: Frame }) {
+  const [picked, setPicked] = useState(0);
+  const bytes = frame.hex.toUpperCase().match(/../g) ?? [];
+  const index = Math.min(picked, bytes.length - 1);
+  if (!bytes.length || !/^(?:[0-9a-f]{2})+$/i.test(frame.hex)) {
+    return <ErrorNote>No complete hexadecimal message available.</ErrorNote>;
+  }
   return (
     <div>
-      <h3 className="text-sm font-semibold">As it was received</h3>
+      <h3 className="text-sm font-semibold">Select a byte · {bytes.length} bytes including radio header</h3>
       <p className="mt-1 text-xs text-muted">
         {formatUtc(frame.received)} by {frame.observer === "" ? "an unnamed station" : frame.observer}
-        {frame.observation_id !== null && `, SatNOGS observation ${frame.observation_id}`}. {frame.hex.length / 2}{" "}
-        bytes, radio header included. Left: the position of the first byte of each line, counted from 0. Right: the
-        same bytes read as text.
+        {frame.observation_id !== null && `, SatNOGS observation ${frame.observation_id}`}
       </p>
-      <pre className="mt-3 overflow-x-auto rounded-md bg-page p-3 font-mono text-xs leading-5">
-        {hexLines(frame.hex).join("\n")}
-      </pre>
+      <div className="mt-3 grid max-h-64 grid-cols-8 gap-1 overflow-auto sm:grid-cols-[repeat(16,minmax(0,1fr))] xl:grid-cols-8">
+        {bytes.map((byte, offset) => (
+          <button key={offset} aria-label={`Byte ${offset}: ${byte}`} aria-pressed={index === offset}
+            onClick={() => setPicked(offset)}
+            className="rounded border border-line py-1.5 font-mono text-sm hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent-strong">
+            {byte}
+            <span className="mx-auto mt-1 flex w-4/5 gap-px" aria-hidden="true">
+              {byteBits(parseInt(byte, 16)).map((bit, i) => (
+                <span key={i} className={`h-2 flex-1 ${bit ? "bg-accent" : "bg-axis"}`} />
+              ))}
+            </span>
+          </button>
+        ))}
+      </div>
+      <BitRow key={`${frame.row}:${index}:${bytes[index]}`} original={parseInt(bytes[index], 16)} index={index} />
+      <details className="mt-4 text-sm text-muted">
+        <summary>Received hex &amp; ASCII</summary>
+        <pre className="mt-2 overflow-x-auto text-xs leading-5">{hexLines(frame.hex).join("\n")}</pre>
+      </details>
     </div>
   );
 }
@@ -142,15 +202,16 @@ function Record({ fields, table, row }: { fields: Field[]; table: DataTable; row
 
 interface DecodeRevealProps {
   norad: number;
+  initialRow?: number;
   fields: Field[];
   table: DataTable;
 }
 
 /** One real message as it was received, next to the values decoded from it. */
-export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
+export function DecodeReveal({ norad, fields, table, initialRow }: DecodeRevealProps) {
   const messages = useMemo(() => readMessages(fields, table), [fields, table]);
   const start = messages.withValues[messages.withValues.length - 1] ?? messages.last;
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(initialRow ?? null);
   const message = picked === null ? start : Math.min(picked, messages.last);
   const frame = useLoaded(table.row_count === 0 ? null : (signal) => getFrame(norad, message, signal), [
     norad,
@@ -166,8 +227,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
   }
   return (
     <Panel
-      title="One message, decoded"
-      note="A message exactly as a station received it, and what the identified fields read from it. Previous and Next step through the messages that hold at least one value."
+      title="Bit explorer"
       aside={
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={earlier === undefined} onClick={() => setPicked(earlier ?? message)}>
@@ -199,7 +259,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 xl:grid-cols-2">
         {frame.error !== null ? (
           <ErrorNote>{frame.error}</ErrorNote>
-        ) : frame.value === null ? (
+        ) : frame.value === null || frame.value.row !== message ? (
           <p className="text-sm text-muted">Loading the message.</p>
         ) : (
           <Received frame={frame.value} />

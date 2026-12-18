@@ -17,6 +17,18 @@ const { indexMessages, messageValue } = await vite.ssrLoadModule("/src/detail/Re
 const { liveRows } = await vite.ssrLoadModule("/src/detail/sunlight.ts");
 const { matchingColumns, sampleWindow, Timeline } = await vite.ssrLoadModule("/src/detail/Timeline.tsx");
 const { valueColumns } = await vite.ssrLoadModule("/src/detail/records.ts");
+const { Received, byteBits } = await vite.ssrLoadModule("/src/detail/DecodeReveal.tsx");
+
+test("bit explorer keeps the radio header and represents each received byte MSB first", () => {
+  const file = new URL("../../../../contracts/examples/data/99999/frames.csv", import.meta.url);
+  const [received, hex, observation_id, observer] = readFileSync(file, "utf8").split(/\r?\n/)[0].split("|");
+  const html = renderToStaticMarkup(createElement(Received, { frame: { row: 0, received, hex, observation_id, observer } }));
+  assert.equal((html.match(/aria-label="Byte /g) ?? []).length, hex.length / 2);
+  assert.equal((html.match(/aria-label="Bit /g) ?? []).length, 8);
+  assert.match(html, /10001010/);
+  assert.match(html, /Byte 16: 09/);
+  for (let n = 0; n < 256; n++) assert.equal(byteBits(n).join(""), n.toString(2).padStart(8, "0"));
+});
 
 test("the replay uses a surface point with north up and east towards negative Z", () => {
   assert.equal(groundPoint([0, 0])[0], 1);
@@ -89,7 +101,9 @@ test("navigation only offers sections present for the result", () => {
   const sparse = render({ orbit: true }, true);
   assert.match(sparse, /href="#orbit"/);
   assert.doesNotMatch(sparse, /Field definitions|Messages|Report|Decoder/);
-  const view = render({ decoded: true, report: true }, false);
+  assert.match(sparse, /Magnetic map/);
+  assert.doesNotMatch(render({ decoded: true }, false), /Messages/);
+  const view = render({ decoded: true, frames: true, report: true }, false);
   assert.match(view, /Field definitions/);
   assert.match(view, /Measurements/);
   assert.match(view, /Messages/);

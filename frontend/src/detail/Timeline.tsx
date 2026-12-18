@@ -139,6 +139,7 @@ function FieldChart({ table, info, selection }: { table: Table; info: ValueColum
 interface TimelineProps {
   fields: Field[];
   table: Table;
+  inspect?: (row: number) => void;
 }
 
 export function sampleWindow(table: Table, hours: number | null, lighting: string) {
@@ -165,7 +166,9 @@ export function matchingColumns(columns: ValueColumn[], query: string, hidden: s
     !hidden.includes(column) && `${column} ${label}`.toLowerCase().includes(term));
 }
 
-function Readings({ table, columns, rows, extra }: { table: Table; columns: ValueColumn[]; rows: number[]; extra: string[] }) {
+function Readings({ table, columns, rows, extra, inspect }: {
+  table: Table; columns: ValueColumn[]; rows: number[]; extra: string[]; inspect?: (row: number) => void;
+}) {
   const [offset, setOffset] = useState(0);
   const size = 50;
   const start = offset < rows.length ? offset : 0;
@@ -185,7 +188,14 @@ function Readings({ table, columns, rows, extra }: { table: Table; columns: Valu
             {rows.slice(start, start + size).map((row) => (
               <tr key={row} className="border-b border-line hover:bg-raised">
                 <td className="text-left text-muted">{valueTime(table, row).replace("T", " ").replace(/Z$/, "")}</td>
-                <td>{table.columns.frame_row[row]}{isDuplicate(table, row) && " · duplicate"}</td>
+                <td>
+                  {inspect && numberAt(table, "frame_row", row) !== null ? (
+                    <button className="text-orchid hover:underline" onClick={() => inspect(Number(table.columns.frame_row[row]))}>
+                      {table.columns.frame_row[row]} · Bits →
+                    </button>
+                  ) : table.columns.frame_row[row]}
+                  {isDuplicate(table, row) && " · duplicate"}
+                </td>
                 {columns.map(({ column }) => <td key={column}>{table.columns[column][row] ?? "—"}</td>)}
                 {extra.map((column) => <td key={column}>{table.columns[column][row] ?? "—"}</td>)}
               </tr>
@@ -202,7 +212,7 @@ function Readings({ table, columns, rows, extra }: { table: Table; columns: Valu
   );
 }
 
-export function Timeline({ fields, table }: TimelineProps) {
+export function Timeline({ fields, table, inspect }: TimelineProps) {
   const columns = useMemo(() => valueColumns(fields, table), [fields, table]);
   const [range, setRange] = useState("all");
   const [lighting, setLighting] = useState("all");
@@ -253,7 +263,7 @@ export function Timeline({ fields, table }: TimelineProps) {
         ))}
       </div>
       {!visible.length && !includeContext ? <p>{columns.length ? "Select a field or clear your search." : "No numeric fields to chart."}</p> : !selection.rows.length ? <p>No records match these filters.</p> :
-        view === "table" ? <Readings key={`${range}-${lighting}`} table={table} columns={visible} rows={selection.rows} extra={includeContext ? extra : []} /> : (
+        view === "table" ? <Readings key={`${range}-${lighting}`} table={table} columns={visible} rows={selection.rows} extra={includeContext ? extra : []} inspect={inspect} /> : (
           <>
             <LightLegend />
             <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
