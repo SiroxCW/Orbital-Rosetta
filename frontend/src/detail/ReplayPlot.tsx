@@ -10,7 +10,7 @@ import { LIGHTS } from "./Lights";
 import { numberAt, valueColumns } from "./records";
 import { positionAt, readStrip, WINDOW, windowStart } from "./strip";
 import type { Strip } from "./strip";
-import { liveRows, sunlightColumns } from "./sunlight";
+import { liveRows, replayDefault } from "./sunlight";
 
 function option(strip: Strip, range: [number, number], position: number): EChartsOption {
   const first = windowStart(strip, position);
@@ -108,7 +108,7 @@ interface ReplayPlotProps {
 /**
  * One decoded value below the map of the replay, record after record, with
  * the stretches shaded in which the satellite was in Earth's shadow. It
- * starts with the best-supported value that changes between sunlight and
+ * starts with the physical value that changes most clearly between sunlight and
  * shadow. Without a value that was received live, nothing is drawn.
  */
 export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
@@ -121,7 +121,7 @@ export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
     [fields, table, live],
   );
   const start = useMemo(
-    () => sunlightColumns(columns, table, live)[0]?.info.column ?? columns[0]?.column ?? null,
+    () => replayDefault(columns, table, live),
     [columns, table, live],
   );
   const [picked, setPicked] = useState<string | null>(null);

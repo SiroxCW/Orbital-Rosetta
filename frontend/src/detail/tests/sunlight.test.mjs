@@ -4,7 +4,7 @@ import { createServer } from "vite";
 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
-const { confidenceRank, lightEffect, liveRows, recordsOf, splitByLight, sunlightColumns } =
+const { confidenceRank, lightEffect, liveRows, recordsOf, replayDefault, splitByLight, sunlightColumns } =
   await vite.ssrLoadModule("/src/detail/sunlight.ts");
 
 /** A decoded table from rows of [record_type, record_utc, rx_illum, solar, temp, duplicate, time_quality]. */
@@ -81,4 +81,21 @@ test("the best supported value that changes comes first", () => {
   const fitted = [field("solar voltage", "high", "solar_mv", "partly"), field("solar status", "high", "solar_status")];
   assert.deepEqual(sunlightColumns(fitted, data, liveRows(data)).map(({ info }) => info.column), ["solar_status", "solar_mv"]);
   assert.deepEqual(["none", "low", "medium (x)", "high", "odd"].map(confidenceRank), [0, 1, 2, 3, 0]);
+});
+
+test("replay favours the strongest physical change over flags and confidence", () => {
+  const data = table(rows);
+  data.columns.status = data.columns.solar_mv;
+  const flag = field("status", "high", "status");
+  const temp = field("temperature", "high", "temp_c");
+  temp.field.unit = "degC";
+  const solar = field("solar voltage", "medium", "solar_mv");
+  solar.field.unit = "mV";
+  const live = liveRows(data);
+  assert.equal(replayDefault([flag, temp, solar], data, live), "solar_mv");
+  assert.equal(replayDefault([flag, temp], data, live), "temp_c");
+  assert.equal(replayDefault([flag], data, live), "status");
+  assert.equal(replayDefault([], data, live), null);
+  const sparse = table(rows.slice(0, 3));
+  assert.equal(replayDefault([flag, solar], sparse, liveRows(sparse)), "solar_mv");
 });
