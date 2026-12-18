@@ -81,6 +81,8 @@ const option = {
   cannot use CSS classes. `CHART.sunlit`, `CHART.penumbra` and
   `CHART.eclipse` mean the same in every chart. `CHART.night` is the shade
   over the night side of a map.
+- `RAMPS.first` and `RAMPS.second` are the colours for a value on a scale,
+  from low to high. Two scales in one view take the two different ramps.
 - One value axis per chart. Two measures get two charts.
 - Text in a chart is `CHART.ink` or `CHART.muted`, never a series colour.
 - A chart type or component that is not registered at the top of `Chart.tsx`
