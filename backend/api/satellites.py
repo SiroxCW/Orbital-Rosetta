@@ -3,13 +3,18 @@ of GET /api/satellites and GET /api/satellites/<norad>/status."""
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from backend.api.errors import ApiError
 from backend.api.runs import Runs
 from backend.api.settings import Settings
 from backend.api.status import Status, make_status, now_utc, read_status
 from backend.check.checks import norad_problems, read_checked_json
+
+
+# Who made a result: the pipeline of this app, or a person by hand before
+# the build (contracts/README.md, section 4, "reference").
+Source = Literal["pipeline", "reference"]
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,12 @@ class Satellite:
     status: Status
     meta: dict[str, Any] | None
     fields: dict[str, Any] | None
+    source: Source = "pipeline"
+
+    def result_dir(self, settings: Settings) -> Path:
+        """The folder this satellite's result files are read from."""
+        folder = settings.reference_dir if self.source == "reference" else settings.results_dir
+        return folder / str(self.status["norad"])
 
 
 def shortlist_numbers(settings: Settings) -> list[int]:
@@ -61,6 +72,31 @@ def read_own_json(path: Path, schema_name: str, shown: str, norad: int) -> tuple
     return value, None
 
 
+def reference_message(fields: dict[str, Any]) -> str:
+    return f"Manual test from {fields['generated'][:10]}. Not a run of this app."
+
+
+def reference_satellite(settings: Settings, norad: int, meta: dict[str, Any] | None) -> Satellite | None:
+    """The result that was made by hand for this satellite, shown as decoded.
+    None when there is none. A broken one is reported, not skipped: otherwise
+    nobody would find out why it is not shown."""
+    shown = f"reference/{norad}/fields.json"
+    path = settings.reference_dir / str(norad) / "fields.json"
+    fields, problem = read_own_json(path, "fields.schema.json", shown, norad)
+    if problem:
+        return Satellite(make_status(norad, "failed", message=problem), meta, None)
+    if fields is None:
+        return None
+    status = make_status(
+        norad,
+        "decoded",
+        message=reference_message(fields),
+        finished_at_utc=fields["generated"],
+        fields_found=len(fields["fields"]),
+    )
+    return Satellite(status, meta, fields, source="reference")
+
+
 def read_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
     """A broken file of one satellite must not take the whole list down. The
     satellite is reported as failed instead, with the file in the message."""
@@ -79,6 +115,10 @@ def read_satellite(settings: Settings, runs: Runs, norad: int) -> Satellite:
         return Satellite(status, meta, None)
     if meta_problem:
         return Satellite(make_status(norad, "failed", message=meta_problem), None, None)
+    if status["state"] == "not_checked":
+        # No run of this app has finished for the satellite. Every other
+        # state is the app's own news and is shown as it is.
+        return reference_satellite(settings, norad, meta) or Satellite(status, meta, None)
     fields = None
     if status["state"] == "decoded":
         shown = f"results/{norad}/fields.json"
@@ -104,7 +144,7 @@ def list_entry(norad: int, satellite: Satellite, shortlist_entry: dict[str, Any]
         name = f"Satellite {norad}"
     result = None
     if fields is not None:
-        result = {"source": "pipeline", "generated": fields["generated"], "field_count": len(fields["fields"])}
+        result = {"source": satellite.source, "generated": fields["generated"], "field_count": len(fields["fields"])}
     return {
         "norad": norad,
         "name": name,

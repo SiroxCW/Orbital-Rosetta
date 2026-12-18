@@ -34,6 +34,19 @@ export function StateBadge({ state }: { state: State }) {
   );
 }
 
+/**
+ * Stands next to the state of a satellite whose result was made by hand
+ * and not by a run of this app (`result.source` is "reference").
+ */
+export function ManualTestBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-warning px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-warning">
+      <span aria-hidden="true">▲</span>
+      Manual test
+    </span>
+  );
+}
+
 /** A turning ring for "something is in progress". */
 export function Spinner() {
   return (

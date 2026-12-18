@@ -1,9 +1,7 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
-import { feature } from "topojson-client";
-import type { GeometryCollection, Topology } from "topojson-specification";
-import atlas from "world-atlas/land-110m.json";
 
 import { CHART } from "../shared/chartTheme";
+import { flatLand } from "../shared/land";
 
 function texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
@@ -18,32 +16,29 @@ function texture(width: number, height: number, draw: (context: CanvasRenderingC
 }
 
 export function earth() {
-  const topology = atlas as unknown as Topology<{ land: GeometryCollection }>;
-  const land = feature(topology, topology.objects.land);
   return texture(2048, 1024, (context) => {
     const { width, height } = context.canvas;
     context.fillStyle = CHART.raised;
     context.fillRect(0, 0, width, height);
     context.fillStyle = CHART.axis;
     context.strokeStyle = CHART.ink;
-    for (const { geometry } of land.features) {
-      if (geometry.type !== "MultiPolygon") continue;
-      for (const polygon of geometry.coordinates) {
-        context.beginPath();
-        for (const ring of polygon) {
-          ring.forEach(([lon, lat], index) => {
-            const x = width * (lon + 180) / 360;
-            const y = height * (90 - lat) / 180;
-            if (index === 0) context.moveTo(x, y);
-            else context.lineTo(x, y);
-          });
-          context.closePath();
-        }
-        context.fill("evenodd");
-        context.globalAlpha = 0.4;
-        context.stroke();
-        context.globalAlpha = 1;
+    // flatLand: a coast that crosses the 180th meridian or runs around a
+    // pole would otherwise be drawn as a streak across the whole texture.
+    for (const polygon of flatLand()) {
+      context.beginPath();
+      for (const ring of polygon) {
+        ring.forEach(([lon, lat], index) => {
+          const x = width * (lon + 180) / 360;
+          const y = height * (90 - lat) / 180;
+          if (index === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        });
+        context.closePath();
       }
+      context.fill("evenodd");
+      context.globalAlpha = 0.4;
+      context.stroke();
+      context.globalAlpha = 1;
     }
     context.globalAlpha = 0.15;
     context.beginPath();

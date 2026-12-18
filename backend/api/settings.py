@@ -16,6 +16,9 @@ class Settings:
     satellites_file: Path
     data_dir: Path
     results_dir: Path
+    # Results that were made by hand. One is shown while the app has no
+    # finished run of its own for a satellite (contracts/README.md, section 4).
+    reference_dir: Path
     frontend_dist: Path
     # The commands of the chain are started as python -m <package>.fetch and
     # so on. The tests put stand-ins here, so they never run another
@@ -31,6 +34,7 @@ class Settings:
             satellites_file=from_environment("ROSETTA_SATELLITES_FILE", REPO_ROOT / "satellites.json"),
             data_dir=from_environment("ROSETTA_DATA_DIR", REPO_ROOT / "data"),
             results_dir=from_environment("ROSETTA_RESULTS_DIR", REPO_ROOT / "results"),
+            reference_dir=from_environment("ROSETTA_REFERENCE_DIR", REPO_ROOT / "reference"),
             frontend_dist=REPO_ROOT / "frontend" / "dist",
             command_package=os.environ.get("ROSETTA_COMMAND_PACKAGE") or "backend",
         )

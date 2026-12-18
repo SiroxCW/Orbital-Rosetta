@@ -61,7 +61,14 @@ function scaleEnds(points: Point[], cut: boolean): [number, number] {
   return [sorted[skip], sorted[sorted.length - 1 - skip]];
 }
 
-function option(points: Point[], low: number, high: number, ramp: readonly string[], unit: string): EChartsOption {
+function option(
+  points: Point[],
+  low: number,
+  high: number,
+  ramp: readonly string[],
+  unit: string,
+  digits: number,
+): EChartsOption {
   return {
     geo: worldLook(),
     tooltip: {
@@ -70,7 +77,7 @@ function option(points: Point[], low: number, high: number, ramp: readonly strin
       formatter: (item) => {
         const single = Array.isArray(item) ? item[0] : item;
         const [longitude, latitude, , value] = single.value as number[];
-        return `${formatValue(value)} ${unit}<br>${formatValue(latitude, 1)}° north, ${formatValue(longitude, 1)}° east`;
+        return `${formatValue(value, digits)} ${unit}<br>${formatValue(latitude, 1)}° north, ${formatValue(longitude, 1)}° east`;
       },
     },
     visualMap: {
@@ -111,16 +118,18 @@ interface ValueMapProps {
   cut?: boolean;
   /** Shown at the right end of the title row, for example a picker. */
   control?: ReactNode;
+  /** How many decimals the values are written with. Default 2. */
+  digits?: number;
 }
 
-function ValueMap({ title, points, ramp, unit, cut = false, control }: ValueMapProps) {
+function ValueMap({ title, points, ramp, unit, cut = false, control, digits = 2 }: ValueMapProps) {
   const chart = useMemo(() => {
     if (points.length === 0) {
       return null;
     }
     const [low, high] = scaleEnds(points, cut);
-    return { low, high, option: option(points, low, high, ramp, unit) };
-  }, [points, ramp, unit, cut]);
+    return { low, high, option: option(points, low, high, ramp, unit, digits) };
+  }, [points, ramp, unit, cut, digits]);
   return (
     <div>
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
@@ -134,17 +143,17 @@ function ValueMap({ title, points, ramp, unit, cut = false, control }: ValueMapP
           <div className="my-2 flex flex-wrap items-center gap-2 text-xs text-muted">
             {chart.low === chart.high ? (
               <span>
-                Every message has the value {formatValue(chart.low)} {unit}
+                Every message has the value {formatValue(chart.low, digits)} {unit}
               </span>
             ) : (
               <>
-                <span>{formatValue(chart.low)}</span>
+                <span>{formatValue(chart.low, digits)}</span>
                 <span
                   className="h-2 w-32 rounded-full"
                   style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
                 />
                 <span>
-                  {formatValue(chart.high)} {unit}
+                  {formatValue(chart.high, digits)} {unit}
                 </span>
               </>
             )}
@@ -214,9 +223,15 @@ export function MagneticMap({ orbit, fields, decoded }: MagneticMapProps) {
         <EmptyState>The positions of this satellite have not been calculated yet.</EmptyState>
       ) : (
         <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
-          <ValueMap title="IGRF model: expected field strength" points={model} ramp={RAMPS.first} unit="nT" />
+          <ValueMap
+            title="IGRF model: expected field strength"
+            points={model}
+            ramp={RAMPS.first}
+            unit="nT"
+            digits={0}
+          />
           {fields === null || decoded === null ? (
-            <EmptyState>The pipeline has not written decoded values to compare with.</EmptyState>
+            <EmptyState>There are no decoded values to compare with.</EmptyState>
           ) : (
             <MeasuredMap fields={fields} decoded={decoded} />
           )}

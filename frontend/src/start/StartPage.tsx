@@ -4,13 +4,14 @@ import type { Satellite } from "../shared/api";
 import { Button, ButtonLink } from "../shared/Button";
 import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
-import { formatCount, formatUtc } from "../shared/format";
+import { formatCount, formatUtc, formatUtcLongDay } from "../shared/format";
 import { useSatellites, useStatus } from "../shared/hooks";
+import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
 import { Stat } from "../shared/Stat";
-import { StateBadge } from "../shared/StateBadge";
+import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
 
@@ -34,10 +35,16 @@ class GlobeBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
+/** A result that a person made by hand. It is shown, but it is not this app's work. */
+function isManual(satellite: Satellite): boolean {
+  return satellite.result?.source === "reference";
+}
+
 function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: () => void }) {
   const { norad, name, message_count, result } = satellite;
   const { status, error, decode } = useStatus(norad);
   const state = status?.state ?? satellite.state;
+  const manual = state === "decoded" && isManual(satellite);
 
   // The immediate reload can beat the POST, and only the shortlist has result metadata.
   useEffect(() => {
@@ -50,7 +57,16 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
   }
 
   return (
-    <Panel title={name} note={`NORAD ${norad}`} aside={<StateBadge state={state} />}>
+    <Panel
+      title={name}
+      note={`NORAD ${norad}`}
+      aside={
+        <span className="flex flex-wrap justify-end gap-2">
+          {manual && <ManualTestBadge />}
+          <StateBadge state={state} />
+        </span>
+      }
+    >
       <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
         <dl className="space-y-2">
           <div className="flex justify-between gap-2">
@@ -70,6 +86,11 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
             </>
           )}
         </dl>
+        {manual && result && (
+          <Notice title={`Manual test from ${formatUtcLongDay(result.generated)}`}>
+            Made by hand, not by a run of this app.
+          </Notice>
+        )}
         {error && <ErrorNote>{error}</ErrorNote>}
         {state === "running" && status && <Progress status={status} />}
         {state === "failed" && status?.message && <ErrorNote>{status.message}</ErrorNote>}
@@ -92,7 +113,9 @@ export function StartPage() {
   const [selected, select] = useState<number>();
   const satellites = list?.satellites ?? [];
   const current = satellites.find((satellite) => satellite.norad === selected) ?? satellites[0];
-  const decoded = list ? satellites.filter((satellite) => satellite.state === "decoded").length : null;
+  const decoded = list
+    ? satellites.filter((satellite) => satellite.state === "decoded" && !isManual(satellite)).length
+    : null;
   const source = "SatNOGS · 15 December 2026";
   return (
     <>
@@ -116,19 +139,22 @@ export function StartPage() {
               <EmptyState>{error ? "The shortlist is unavailable." : "No satellites are on the shortlist."}</EmptyState>
             )}
             <ul className="space-y-2">
-              {satellites.map(({ norad, name, state }) => (
-                <li key={norad}>
+              {satellites.map((satellite) => (
+                <li key={satellite.norad}>
                   <button
                     type="button"
-                    aria-pressed={norad === current?.norad}
+                    aria-pressed={satellite.norad === current?.norad}
                     className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left text-sm text-ink hover:border-axis hover:bg-raised aria-pressed:border-accent aria-pressed:bg-raised"
-                    onClick={() => select(norad)}
+                    onClick={() => select(satellite.norad)}
                   >
                     <span className="wrap-anywhere">
-                      <span className="block font-semibold">{name}</span>
-                      <span className="text-xs text-muted">NORAD {norad}</span>
+                      <span className="block font-semibold">{satellite.name}</span>
+                      <span className="text-xs text-muted">NORAD {satellite.norad}</span>
                     </span>
-                    <StateBadge state={state} />
+                    <span className="flex flex-wrap justify-end gap-2">
+                      {isManual(satellite) && <ManualTestBadge />}
+                      <StateBadge state={satellite.state} />
+                    </span>
                   </button>
                 </li>
               ))}

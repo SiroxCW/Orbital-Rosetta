@@ -160,7 +160,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
   if (table.row_count === 0) {
     return (
       <Panel title="One message, decoded">
-        <EmptyState>The pipeline has not decoded any message.</EmptyState>
+        <EmptyState>No message of this satellite was decoded.</EmptyState>
       </Panel>
     );
   }

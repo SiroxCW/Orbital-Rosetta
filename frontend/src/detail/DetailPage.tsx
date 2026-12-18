@@ -4,12 +4,13 @@ import type { Status } from "../shared/api";
 import { Button, DownloadLink } from "../shared/Button";
 import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
-import { formatCount, formatUtc, formatUtcDay } from "../shared/format";
+import { formatCount, formatUtc, formatUtcDay, formatUtcLongDay } from "../shared/format";
 import { NotFoundPage } from "../shared/NotFoundPage";
+import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
-import { StateBadge } from "../shared/StateBadge";
+import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 import { decoderAddress, getDecoded, getOrbit } from "./api";
 import type { Detail } from "./api";
 import { DecodeReveal } from "./DecodeReveal";
@@ -42,6 +43,8 @@ function SatelliteDetail({ norad }: { norad: number }) {
     );
   }
   const { satellite, status, fields, has } = detail;
+  // A result that was made by hand, shown while the app has no finished run.
+  const manual = satellite.result?.source === "reference" ? satellite.result : null;
   // Texts and tables are loaded again when the run moved on.
   const version = `${status.state} ${status.step} ${status.fields_found} ${status.message} ${fields?.generated}`;
   return (
@@ -49,9 +52,28 @@ function SatelliteDetail({ norad }: { norad: number }) {
       <PageHeader
         title={satellite.name}
         subtitle={<Messages detail={detail} />}
-        aside={<StateBadge state={status.state} />}
+        aside={
+          <div className="flex flex-wrap items-center gap-2">
+            {manual !== null && <ManualTestBadge />}
+            <StateBadge state={status.state} />
+          </div>
+        }
       />
       {error !== null && <ErrorNote>{error}</ErrorNote>}
+      {manual !== null && (
+        <Notice
+          title={`This is a manual test from ${formatUtcLongDay(manual.generated)}`}
+          aside={
+            <Button variant="primary" onClick={decode}>
+              Decode with the pipeline
+            </Button>
+          }
+        >
+          Nothing on this page was made by a run of this app. The fields, the decoded values and the texts below
+          were worked out by hand in that test. They are shown because the pipeline has not finished a run for this
+          satellite yet.
+        </Notice>
+      )}
       <RunPanel status={status} decode={decode} />
 
       <Panel title="Fields" note={<FieldsNote detail={detail} />}>
@@ -78,7 +100,11 @@ function SatelliteDetail({ norad }: { norad: number }) {
         norad={norad}
         what="report"
         title="Report"
-        note="The summary the pipeline wrote, with what stayed unknown."
+        note={
+          manual !== null
+            ? "The summary that belongs to the manual test."
+            : "The summary the pipeline wrote, with what stayed unknown."
+        }
         exists={has.report}
         version={version}
       />
@@ -86,7 +112,11 @@ function SatelliteDetail({ norad }: { norad: number }) {
         norad={norad}
         what="log"
         title="Agent log"
-        note="The decisions of the agent in the order it made them."
+        note={
+          manual !== null
+            ? "The log that belongs to the manual test."
+            : "The decisions of the agent in the order it made them."
+        }
         exists={has.log}
         version={version}
         followEnd
@@ -99,7 +129,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
         {has.decoder ? (
           <DownloadLink href={decoderAddress(norad)}>Download decoder.ksy</DownloadLink>
         ) : (
-          <EmptyState>The pipeline has not written a decoder file.</EmptyState>
+          <EmptyState>There is no decoder file for this satellite.</EmptyState>
         )}
       </Panel>
     </div>
@@ -126,7 +156,7 @@ function DataViews({ norad, detail }: { norad: number; detail: Detail }) {
     <>
       {!wantsDecoded ? (
         <Panel title="Decoded values">
-          <EmptyState>The pipeline has not written decoded values for this satellite.</EmptyState>
+          <EmptyState>There are no decoded values for this satellite.</EmptyState>
         </Panel>
       ) : decoded.error !== null ? (
         <ErrorNote>{decoded.error}</ErrorNote>
@@ -177,7 +207,11 @@ function FieldsNote({ detail }: { detail: Detail }) {
   }
   return (
     <>
-      {status.state === "running" ? "Found so far. Last change: " : "Result made: "}
+      {status.state === "running"
+        ? "Found so far. Last change: "
+        : detail.satellite.result?.source === "reference"
+          ? "Made by hand: "
+          : "Result made: "}
       {formatUtc(fields.generated)}. Method: {fields.method}. These are well-supported hypotheses until the
       satellite's team confirms them.
     </>

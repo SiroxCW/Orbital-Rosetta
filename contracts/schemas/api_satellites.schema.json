@@ -37,7 +37,7 @@
                 "additionalProperties": false,
                 "required": ["source", "generated", "field_count"],
                 "properties": {
-                  "source": { "enum": ["pipeline"] },
+                  "source": { "enum": ["pipeline", "reference"] },
                   "generated": { "$ref": "#/$defs/utc" },
                   "field_count": { "type": "integer", "minimum": 0 }
                 }
