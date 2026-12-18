@@ -105,13 +105,30 @@ export function Basemap() {
   );
 }
 
-/** A broken ellipse echoes the wordmark. It does not represent a calculated trajectory. */
+/**
+ * The radius of the planet in the units of the ring's drawing, which is 500
+ * wide: where the camera above shows the edge of a ball of radius 1.
+ */
+const PLANET = 199;
+
+/** A ring around the planet echoes the wordmark. It does not represent a calculated trajectory. */
 function OrbitMark() {
   return (
     <svg viewBox="0 0 500 500" className="orbit-mark" aria-hidden="true">
-      <g transform="rotate(-32 250 250)" fill="none">
-        <path d="M66 183 A310 83 0 1 0 434 183" stroke="var(--color-page)" strokeWidth="8" />
-        <path d="M66 183 A310 83 0 1 0 434 183" stroke="var(--color-ink)" strokeWidth="2.5" />
+      <defs>
+        <mask id="orbit-behind" maskUnits="userSpaceOnUse" x="-100" y="-100" width="700" height="700">
+          <rect x="-100" y="-100" width="700" height="700" fill="white" />
+          {/*
+            The far half of the ring is hidden exactly where the planet is in
+            front of it. A ring that simply stopped somewhere near the edge
+            looked cut off on top of the planet.
+          */}
+          <path d={`M${250 - PLANET} 250 A${PLANET} ${PLANET} 0 0 1 ${250 + PLANET} 250 Z`} fill="black" />
+        </mask>
+      </defs>
+      <g transform="rotate(-32 250 250)" fill="none" mask="url(#orbit-behind)">
+        <ellipse cx="250" cy="250" rx="310" ry="83" stroke="var(--color-page)" strokeWidth="8" />
+        <ellipse cx="250" cy="250" rx="310" ry="83" stroke="var(--color-ink)" strokeWidth="2.5" />
       </g>
     </svg>
   );
