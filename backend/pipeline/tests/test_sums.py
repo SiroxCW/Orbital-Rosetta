@@ -159,6 +159,7 @@ def test_what_the_model_cannot_name_stays_unknown(results: Path) -> None:
     ]
     assert {field["confidence"] for field in fields.fields} == {"none"}
     assert all("Named by model" not in field["evidence"] for field in fields.fields)
+    assert all("gave it no name: Two cells in series." in field["evidence"] for field in fields.fields)
 
 
 def test_two_unusable_answers_keep_the_findings_as_unknown(results: Path) -> None:
