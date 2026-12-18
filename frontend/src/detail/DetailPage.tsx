@@ -14,6 +14,7 @@ import { decoderAddress, getDecoded, getOrbit } from "./api";
 import type { Detail } from "./api";
 import { FieldTable } from "./FieldTable";
 import { useDetail, useLoaded } from "./hooks";
+import { MagneticMap } from "./MagneticMap";
 import { OrbitReplay } from "./OrbitReplay";
 import { SumEvidence } from "./SumEvidence";
 import { SunlightEvidence } from "./SunlightEvidence";
@@ -70,9 +71,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
         )}
       </Panel>
 
-      <DecodedCharts norad={norad} detail={detail} />
-
-      <OrbitViews norad={norad} detail={detail} />
+      <DataViews norad={norad} detail={detail} />
 
       <TextPanel
         norad={norad}
@@ -106,53 +105,51 @@ function SatelliteDetail({ norad }: { norad: number }) {
   );
 }
 
-/** The views that are drawn from orbit_context.csv. They need no decoded values. */
-function OrbitViews({ norad, detail }: { norad: number; detail: Detail }) {
-  const wanted = detail.has.orbit;
-  // The file is written anew when messages were downloaded again. It is
-  // complete when the run has moved on from the orbit stage.
-  const orbit = useLoaded(wanted ? (signal) => getOrbit(norad, signal) : null, [
+/** Everything that is drawn from orbit_context.csv and decoded.csv. */
+function DataViews({ norad, detail }: { norad: number; detail: Detail }) {
+  const { fields, has, satellite, status } = detail;
+  // decoded.csv is complete once it exists, and the pipeline replaces it as
+  // a whole. The time of the result tells when that happened.
+  const wantsDecoded = has.decoded && fields !== null;
+  const decoded = useLoaded(wantsDecoded ? (signal) => getDecoded(norad, signal) : null, [norad, fields?.generated]);
+  // orbit_context.csv is written anew when messages were downloaded again.
+  // It is complete when the run has moved on from the orbit stage.
+  const orbit = useLoaded(has.orbit ? (signal) => getOrbit(norad, signal) : null, [
     norad,
-    wanted,
-    detail.satellite.message_count,
-    detail.status.stage,
+    has.orbit,
+    satellite.message_count,
+    status.stage,
   ]);
-  if (orbit.error !== null) {
-    return <ErrorNote>{orbit.error}</ErrorNote>;
-  }
-  return (
-    <OrbitReplay
-      table={orbit.value}
-      missing={wanted ? null : "The positions of this satellite have not been calculated yet."}
-    />
-  );
-}
-
-/** The charts that are drawn from decoded.csv. */
-function DecodedCharts({ norad, detail }: { norad: number; detail: Detail }) {
-  const { fields, has } = detail;
-  // The file is complete once it exists, and the pipeline replaces it as a
-  // whole. The time of the result tells when that happened.
-  const wanted = has.decoded && fields !== null;
-  const decoded = useLoaded(wanted ? (signal) => getDecoded(norad, signal) : null, [norad, fields?.generated]);
-  if (!wanted) {
-    return (
-      <Panel title="Decoded values">
-        <EmptyState>The pipeline has not written decoded values for this satellite.</EmptyState>
-      </Panel>
-    );
-  }
-  if (decoded.error !== null) {
-    return <ErrorNote>{decoded.error}</ErrorNote>;
-  }
-  if (decoded.value === null || fields === null) {
-    return <p className="text-sm text-muted">Loading the decoded values.</p>;
-  }
+  const values = wantsDecoded && fields !== null ? decoded.value : null;
   return (
     <>
-      <SumEvidence fields={fields.fields} table={decoded.value} />
-      <SunlightEvidence fields={fields.fields} table={decoded.value} />
-      <Timeline fields={fields.fields} table={decoded.value} />
+      {!wantsDecoded ? (
+        <Panel title="Decoded values">
+          <EmptyState>The pipeline has not written decoded values for this satellite.</EmptyState>
+        </Panel>
+      ) : decoded.error !== null ? (
+        <ErrorNote>{decoded.error}</ErrorNote>
+      ) : values === null || fields === null ? (
+        <p className="text-sm text-muted">Loading the decoded values.</p>
+      ) : (
+        <>
+          <SumEvidence fields={fields.fields} table={values} />
+          <SunlightEvidence fields={fields.fields} table={values} />
+          <Timeline fields={fields.fields} table={values} />
+        </>
+      )}
+
+      {orbit.error !== null ? (
+        <ErrorNote>{orbit.error}</ErrorNote>
+      ) : (
+        <>
+          <OrbitReplay
+            table={orbit.value}
+            missing={has.orbit ? null : "The positions of this satellite have not been calculated yet."}
+          />
+          <MagneticMap orbit={orbit.value} fields={fields?.fields ?? null} decoded={values} />
+        </>
+      )}
     </>
   );
 }

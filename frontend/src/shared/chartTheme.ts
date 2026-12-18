@@ -19,6 +19,16 @@ export const CHART = {
   night: "#000000",
 } as const;
 
+/**
+ * One-hue ramps for a value on a scale, from low to high. Low is the dark
+ * end, which stays close to the dark surface. Two scales in one view take
+ * the two different hues, so nobody reads them as one scale.
+ */
+export const RAMPS = {
+  first: ["#0e3d7e", "#338ced", "#cce3fd"],
+  second: ["#7a2e0b", "#e76624", "#fbd3bd"],
+} as const;
+
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 export const CHART_TEXT = { color: CHART.muted, fontFamily: FONT, fontSize: 12 } as const;
