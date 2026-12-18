@@ -10,7 +10,8 @@ import example from "../../../../contracts/examples/api/satellites.json" with { 
 const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null } });
 after(() => vite.close());
 const { positions, forecast, forecastTime } = await vite.ssrLoadModule("/src/start/positions.ts");
-const { default: Globe, SatelliteDots } = await vite.ssrLoadModule("/src/start/Globe.tsx");
+const { SatelliteDots } = await vite.ssrLoadModule("/src/shared/EarthScene.tsx");
+const { default: Globe } = await vite.ssrLoadModule("/src/start/Globe.tsx");
 const { satellites } = example;
 const { norad, tle } = satellites.find((item) => item.tle);
 const epoch = new Date(tle.epoch_utc);

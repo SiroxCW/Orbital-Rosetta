@@ -1,7 +1,7 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 
-import { CHART, RAMPS } from "../shared/chartTheme";
-import { flatLand } from "../shared/land";
+import { CHART, RAMPS } from "./chartTheme";
+import { flatLand } from "./land";
 
 function texture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
@@ -24,8 +24,8 @@ export function earth() {
     ocean.addColorStop(1, CHART.raised);
     context.fillStyle = ocean;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = CHART.muted;
-    context.strokeStyle = CHART.ink;
+    context.fillStyle = RAMPS.first[1];
+    context.strokeStyle = RAMPS.first[2];
     // flatLand: a coast that crosses the 180th meridian or runs around a
     // pole would otherwise be drawn as a streak across the whole texture.
     for (const polygon of flatLand()) {

@@ -59,7 +59,8 @@ test("header and counters credit SatNOGS and count only decoded shortlist rows",
   for (const value of ["1,764", "210", "SatNOGS", "15 December 2026", ">1</p>", "Decoded by Orbital Rosetta"]) {
     assert.ok(html.includes(value));
   }
-  assert.match(html, /<h1[^>]*>Satellites<\/h1>/);
+  assert.match(html, /<h1[^>]*>Example-Sat<\/h1>/);
+  assert.match(html, /Next satellite/);
   assert.match(html, /aria-pressed="true"/);
   assert.match(html, /aria-pressed="false"/);
   assert.doesNotMatch(html, /neutral-\d+|bg-white/);

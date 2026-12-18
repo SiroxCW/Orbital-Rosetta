@@ -1,10 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, useEffect, useState } from "react";
 
 import type { Satellite } from "../shared/api";
 import { Button, ButtonLink } from "../shared/Button";
 import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc, formatUtcLongDay } from "../shared/format";
+import { GlobeBoundary } from "../shared/GlobeBoundary";
 import { useSatellites, useStatus } from "../shared/hooks";
 import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
@@ -15,32 +16,12 @@ import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 
 const Globe = lazy(() => import("./Globe"));
 
-// Keep the shortlist and decode controls usable if WebGL cannot start.
-class GlobeBoundary extends Component<{ children: ReactNode }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  render() {
-    if (this.state.failed) {
-      return <EmptyState title="Globe unavailable">Select a satellite from the shortlist.</EmptyState>;
-    }
-    return (
-      <Suspense fallback={<p role="status" className="text-sm text-muted">Loading globe…</p>}>
-        {this.props.children}
-      </Suspense>
-    );
-  }
-}
-
 /** A result that a person made by hand. It is shown, but it is not this app's work. */
 function isManual(satellite: Satellite): boolean {
   return satellite.result?.source === "reference";
 }
 
-function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: () => void }) {
+function SatelliteCard({ satellite, reload, next }: { satellite: Satellite; reload: () => void; next?: () => void }) {
   const { norad, name, message_count, result } = satellite;
   const { status, error, decode } = useStatus(norad);
   const state = status?.state ?? satellite.state;
@@ -61,29 +42,26 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
   }
 
   return (
-    <Panel
-      title={name}
-      note={`NORAD ${norad}`}
-      aside={
-        <span className="flex flex-wrap justify-end gap-2">
+    <section className="mission py-3">
+      <p className="mb-3 font-mono text-xs tracking-widest text-accent-strong">SATELLITE / NORAD {norad}</p>
+      <PageHeader title={name} />
+      <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-3">
           {manual && state === "decoded" && <ManualTestBadge />}
           <StateBadge state={state} />
-        </span>
-      }
-    >
-      <div className="space-y-4 text-sm wrap-anywhere" aria-live="polite">
-        <dl className="space-y-2">
-          <div className="flex justify-between gap-2">
-            <dt className="text-muted">Messages</dt>
-            <dd>{formatCount(message_count)}</dd>
-          </div>
+          <dl className="flex items-center gap-1.5 text-muted">
+            <dt className="order-last">messages</dt>
+            <dd className="text-ink tabular-nums">{formatCount(message_count)}</dd>
+          </dl>
+        </div>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {viewable && result && (
             <>
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">Source</dt>
                 <dd>{result.source}</dd>
               </div>
-              <div className="flex flex-wrap justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 <dt className="text-muted">Generated</dt>
                 <dd><time dateTime={result.generated}>{formatUtc(result.generated)}</time></dd>
               </div>
@@ -118,9 +96,10 @@ function SatelliteCard({ satellite, reload }: { satellite: Satellite; reload: ()
           {state === "not_decodable" && !viewable && (
             <ButtonLink to={`/satellite/${norad}`}>View messages</ButtonLink>
           )}
+          {next && <button type="button" className="px-4 py-2 font-medium hover:text-accent-strong" onClick={next}>Next satellite →</button>}
         </div>
       </div>
-    </Panel>
+    </section>
   );
 }
 
@@ -148,20 +127,17 @@ export function StartPage() {
   const source = "SatNOGS · 15 December 2026";
   return (
     <>
-      <PageHeader title="Satellites" subtitle="Choose a satellite to explore its orbit, decode messages or inspect results." />
-      <div className="mb-6 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 [&>div]:rounded-none [&>div]:border-0 max-sm:[&>div]:p-3">
-        <Stat value={formatCount(1764)} label="Sending messages" note={source} />
-        <Stat value={formatCount(210)} label="Already readable" note={source} />
-        <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />
-      </div>
+      {!current && <PageHeader title="Satellites" />}
       {error && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <ErrorNote>{error}</ErrorNote>
           <Button onClick={reload}>Reload shortlist</Button>
         </div>
       )}
-      <div className={current ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]" : ""}>
-        <div className="min-w-0 space-y-4">
+      <div className={current ? "grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" : ""}>
+        <div className="min-w-0 space-y-6">
+          {current && <SatelliteCard key={current.norad} satellite={current} reload={reload}
+            next={satellites.length > 1 ? () => select(satellites[(satellites.indexOf(current) + 1) % satellites.length].norad) : undefined} />}
           <Panel title="Shortlist" aside={list && (
             <span role="status" className="text-sm tabular-nums text-muted">
               {query && `${formatCount(matches.length)} of `}{formatCount(satellites.length)}
@@ -187,7 +163,7 @@ export function StartPage() {
               />
             )}
             {current && !matches.length && <p className="text-sm text-muted">No matches. Try a different name or NORAD ID.</p>}
-            <ul className="max-h-56 divide-y divide-line overflow-y-auto md:max-h-80">
+            <ul className="max-h-44 divide-y divide-line overflow-y-auto">
               {matches.map((satellite) => (
                 <li key={satellite.norad}>
                   <button
@@ -209,10 +185,9 @@ export function StartPage() {
               ))}
             </ul>
           </Panel>
-          {current && <SatelliteCard key={current.norad} satellite={current} reload={reload} />}
         </div>
         {current && (
-          <Panel title="Satellite positions">
+          <section className="min-w-0" aria-label="Satellite positions">
             {satellites.some((satellite) => satellite.tle) ? (
               <GlobeBoundary>
                 <Globe satellites={satellites} selected={current.norad} select={select} />
@@ -220,8 +195,13 @@ export function StartPage() {
             ) : (
               <EmptyState>No orbit records are available for the shortlist.</EmptyState>
             )}
-          </Panel>
+          </section>
         )}
+      </div>
+      <div className="mt-6 grid border-t border-line sm:grid-cols-3 [&>div]:border-0 [&>div]:bg-transparent max-sm:[&>div]:p-3">
+        <Stat value={formatCount(1764)} label="Sending messages" note={source} />
+        <Stat value={formatCount(210)} label="Already readable" note={source} />
+        <Stat value={formatCount(decoded)} label="Decoded by Orbital Rosetta" note="Current shortlist" />
       </div>
     </>
   );

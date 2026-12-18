@@ -59,7 +59,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
   // Texts and tables are loaded again when the run moved on.
   const version = `${status.state} ${status.step} ${status.fields_found} ${status.message} ${fields?.generated}`;
   return (
-    <div className="space-y-6">
+    <div className="mission space-y-5">
       <PageHeader
         title={satellite.name}
         subtitle={<Messages detail={detail} />}
@@ -187,17 +187,17 @@ function Result({ norad, detail, version }: { norad: number; detail: Detail; ver
       {wantsDecoded && decoded.error === null && values === null && (
         <p className="text-sm text-muted">Loading the decoded values.</p>
       )}
+      {orbit.error !== null && <ErrorNote>{orbit.error}</ErrorNote>}
+      {hasOrbit && (
+        <div id="orbit">
+          <OrbitReplay norad={norad} table={orbit.value} fields={values === null ? null : list} decoded={values} />
+        </div>
+      )}
       {list !== null && values !== null && (
         <>
           <SumEvidence key={`sum ${shown}`} fields={list} table={values} />
           <SunlightEvidence key={`sunlight ${shown}`} fields={list} table={values} />
         </>
-      )}
-      {orbit.error !== null && <ErrorNote>{orbit.error}</ErrorNote>}
-      {hasOrbit && (
-        <div id="orbit">
-          <OrbitReplay table={orbit.value} fields={values === null ? null : list} decoded={values} />
-        </div>
       )}
 
       {(hasList || hasOrbit || has.report || has.log || has.decoder) && (

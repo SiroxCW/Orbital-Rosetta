@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 
 import { Button } from "../shared/Button";
 import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { CHART, tooltipLook } from "../shared/chartTheme";
 import { formatAmount, formatCount, formatUtc, formatValue, utcMillis } from "../shared/format";
-import { Panel } from "../shared/Panel";
+import { GlobeBoundary } from "../shared/GlobeBoundary";
 import type { Field, OrbitTable, Table } from "./api";
 import { LightLegend, LIGHTS } from "./Lights";
 import type { LightKey } from "./Lights";
@@ -16,7 +16,7 @@ import { worldLook } from "./worldMap";
 
 /** Messages received in this time before the chosen moment are shown in colour. */
 const RECENT_MS = 30 * 60 * 1000;
-const TICK_MS = 100;
+const EarthScene = lazy(() => import("../shared/EarthScene"));
 /** A full replay takes about this many ticks, however many messages there are. */
 const REPLAY_TICKS = 600;
 
@@ -160,19 +160,30 @@ function option(track: Track, index: number): EChartsOption {
 }
 
 interface ReplayProps {
+  norad: number;
   track: Track;
   /** The result that is shown, for the value below the map. Null when there are no decoded values. */
   fields: Field[] | null;
   decoded: Table | null;
 }
 
-function Replay({ track, fields, decoded }: ReplayProps) {
+/** Project the recorded sub-satellite point, not today's TLE, onto the globe. */
+export function groundPoint([longitude, latitude]: [number, number]): [number, number, number] {
+  const lat = latitude * Math.PI / 180;
+  const lon = longitude * Math.PI / 180;
+  return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
+}
+
+function Replay({ track, fields, decoded, norad }: ReplayProps) {
   const last = track.count - 1;
-  const [chosen, setChosen] = useState(last);
+  const [chosen, setChosen] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [center, setCenter] = useState(0);
+  const [map, setMap] = useState(false);
   // The file can shrink between two loads, for example after a new download.
   const index = Math.min(chosen, last);
-  const chart = useMemo(() => option(track, index), [track, index]);
+  const chart = useMemo(() => map ? option(track, index) : null, [map, track, index]);
 
   useEffect(() => {
     if (!playing) {
@@ -181,9 +192,9 @@ function Replay({ track, fields, decoded }: ReplayProps) {
     const step = Math.max(1, Math.ceil(track.count / REPLAY_TICKS));
     const timer = window.setInterval(() => {
       setChosen((current) => Math.min(last, Math.min(current, last) + step));
-    }, TICK_MS);
+    }, Math.min(1200, Math.max(150, 60_000 / track.count)) / speed);
     return () => window.clearInterval(timer);
-  }, [playing, track.count, last]);
+  }, [playing, track.count, last, speed]);
 
   useEffect(() => {
     if (playing && index >= last) {
@@ -201,16 +212,17 @@ function Replay({ track, fields, decoded }: ReplayProps) {
   const height = track.height[index];
 
   return (
-    <>
-      <LightLegend />
-      <div className="overflow-hidden rounded-md border border-line bg-raised">
-        <Chart
-          label={`World map with the position of the satellite for each of ${formatCount(track.count)} messages`}
-          option={chart}
-          aspect={2}
-        />
+    <section className="grid items-center gap-6 border-y border-line py-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold tracking-tight">Message explorer</h2>
+        <span className="font-mono text-xs tracking-widest text-accent-strong">
+          FRAME {formatCount(index + 1)} / {formatCount(track.count)}
+        </span>
       </div>
-      {fields !== null && decoded !== null && <ReplayPlot fields={fields} table={decoded} time={track.time[index]} />}
+      {fields !== null && decoded !== null && (
+        <ReplayPlot fields={fields} table={decoded} time={track.time[index]} frame={track.row[index]} />
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button disabled={index === 0} onClick={() => { setPlaying(false); setChosen(index - 1); }}>
           Previous
@@ -225,6 +237,7 @@ function Replay({ track, fields, decoded }: ReplayProps) {
         <Button disabled={index === last} onClick={() => { setPlaying(false); setChosen(index + 1); }}>
           Next
         </Button>
+        <Button onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}>{speed}×</Button>
         <input
           type="range"
           className="order-last h-8 w-full accent-accent lg:order-none lg:min-w-48 lg:flex-1"
@@ -246,18 +259,42 @@ function Replay({ track, fields, decoded }: ReplayProps) {
         {height !== null && `, ${formatValue(height, 0)} km above the ground`}
         {track.observer[index] !== null && `, heard by ${track.observer[index]}`}.
       </p>
-      <p className="mt-2 text-xs text-muted">
-        The dark area is night on the ground at the chosen moment. It is not the satellite's shadow: at its height
-        the satellite is still in sunlight some way into the night side. Grey dots are all messages, coloured dots
-        the messages of the 30 minutes before the chosen moment.
-        {track.bad > 0 &&
-          ` ${formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.`}
-      </p>
-    </>
+      {track.bad > 0 && <p className="mt-2 text-xs text-muted">
+        {formatAmount(track.bad, "message")} left out because the receive time does not fit the orbit.
+      </p>}
+      </div>
+      <figure className="min-w-0">
+        <div className="flex items-center justify-between gap-3 text-sm">
+          <h3 className="font-semibold">Orbit replay</h3>
+          <button className="py-2 text-accent-strong" onClick={() => setMap(!map)}>
+            {map ? "Show globe" : "Show flat map"}
+          </button>
+        </div>
+        {chart ? (
+          <>
+            <LightLegend />
+            <Chart label={`Positions of ${formatCount(track.count)} messages`} option={chart} aspect={2} />
+            <p className="text-xs text-muted">Dark areas show night on Earth, not the satellite’s shadow. Grey dots show all messages; colours show the preceding 30 minutes.</p>
+          </>
+        ) : (
+          <div className="earth-view mx-auto aspect-square max-w-[min(45vh,26rem)]">
+            <GlobeBoundary>
+              <EarthScene selected={norad} dots={[{ norad, point: groundPoint(track.position[index]) }]} center={center} />
+            </GlobeBoundary>
+          </div>
+        )}
+        <figcaption className="text-center text-sm text-muted">
+          Estimated ground point at reception<br />
+          <span className="font-mono text-ink">{formatValue(track.position[index][1])}° lat · {formatValue(track.position[index][0])}° lon</span>
+          {!map && <button className="ml-3 py-2 text-accent-strong" onClick={() => setCenter(center + 1)}>Recenter</button>}
+        </figcaption>
+      </figure>
+    </section>
   );
 }
 
 interface OrbitReplayProps {
+  norad: number;
   /** orbit_context.csv. Null while it is loading. */
   table: OrbitTable | null;
   /** The result that is shown, for the value below the map. Null when there are no decoded values. */
@@ -270,21 +307,11 @@ interface OrbitReplayProps {
  * and below the map one decoded value along the same replay. Without a
  * message that has a usable position there is nothing to show.
  */
-export function OrbitReplay({ table, fields, decoded }: OrbitReplayProps) {
+export function OrbitReplay({ norad, table, fields, decoded }: OrbitReplayProps) {
   const track = useMemo(() => (table === null ? null : readTrack(table)), [table]);
   if (track !== null && track.count === 0) {
     return null;
   }
-  return (
-    <Panel
-      title="Orbit replay"
-      note="Where the satellite was at the moment each message was received, calculated from its orbit records. Move the slider or press Play to go through the messages in the order they arrived."
-    >
-      {track === null ? (
-        <p className="text-sm text-muted">Loading the positions.</p>
-      ) : (
-        <Replay track={track} fields={fields} decoded={decoded} />
-      )}
-    </Panel>
-  );
+  return track === null ? <p role="status">Loading the positions…</p> :
+    <Replay norad={norad} track={track} fields={fields} decoded={decoded} />;
 }

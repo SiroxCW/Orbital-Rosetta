@@ -81,6 +81,29 @@
   }
 }
 
+.mission h1 {
+  font-size: clamp(2.25rem, 4.3vw, 4rem);
+  letter-spacing: -.055em;
+  line-height: 1.08;
+  font-weight: 550;
+}
+
+.earth-view {
+  background: radial-gradient(circle closest-side, transparent 72%, color-mix(in srgb, var(--color-accent) 20%, transparent) 79%, transparent 100%);
+  cursor: grab;
+}
+
+.earth-view:active { cursor: grabbing; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mission h1, .field-readout {
+    animation: reveal 240ms ease-out;
+  }
+  @keyframes reveal {
+    from { opacity: 0; transform: translateY(5px); }
+  }
+}
+
 /* On narrow screens keep each field's evidence next to its confidence. */
 #fields td {
   overflow-wrap: anywhere;

@@ -5,7 +5,7 @@ import type { Field } from "./api";
 import { Confidence } from "./Confidence";
 
 // The three answers of the contract to "is the evidence free of circular reasoning?".
-const INDEPENDENT: Record<Field["independent"], string> = {
+export const INDEPENDENT: Record<Field["independent"], string> = {
   yes: "Independent evidence: none of it was used to fit this field.",
   partly: "Partly independent: some of this evidence was also used to fit the field.",
   no: "Not independent: all of this evidence was also used to fit the field.",

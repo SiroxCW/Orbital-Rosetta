@@ -4,7 +4,8 @@ import { Chart } from "../shared/Chart";
 import type { EChartsOption } from "../shared/Chart";
 import { axisLook, CHART, CHART_TEXT, tooltipLook } from "../shared/chartTheme";
 import { formatAmount, formatUtc, formatUtcDay, formatValue } from "../shared/format";
-import { Select } from "../shared/Select";
+import { Confidence } from "./Confidence";
+import { fieldPosition, INDEPENDENT } from "./FieldTable";
 import type { Field, Table } from "./api";
 import { LIGHTS } from "./Lights";
 import { numberAt, valueColumns } from "./records";
@@ -98,6 +99,7 @@ function option(strip: Strip, range: [number, number], position: number): EChart
 }
 
 interface ReplayPlotProps {
+  frame: number;
   fields: Field[];
   /** The decoded values of the result that is shown. */
   table: Table;
@@ -111,7 +113,7 @@ interface ReplayPlotProps {
  * starts with the best-supported value that changes between sunlight and
  * shadow. Without a value that was received live, nothing is drawn.
  */
-export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
+export function ReplayPlot({ fields, table, time, frame }: ReplayPlotProps) {
   const live = useMemo(() => liveRows(table), [table]);
   const columns = useMemo(
     () =>
@@ -125,6 +127,7 @@ export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
     [columns, table, live],
   );
   const [picked, setPicked] = useState<string | null>(null);
+  const [formula, setFormula] = useState(false);
   const column = columns.some((candidate) => candidate.column === picked) ? picked : start;
   const info = columns.find((candidate) => candidate.column === column);
   const strip = useMemo(() => (column === null ? null : readStrip(table, column, live)), [table, column, live]);
@@ -137,23 +140,47 @@ export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
     return null;
   }
   const empty = strip.value.filter((value) => value === null).length;
+  const value = messageValue(strip, time, frame);
+  const { field } = info;
 
   return (
     <div className="mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">A decoded value along the replay</h3>
-        <Select
-          label="Value"
-          value={info.column}
-          options={columns.map((candidate) => ({ value: candidate.column, label: candidate.label }))}
-          onChange={setPicked}
-        />
+      <div role="group" aria-label="Decoded field" className="flex gap-1 overflow-x-auto pb-2">
+        {columns.map((candidate) => (
+          <button key={candidate.column} title={candidate.label}
+            aria-pressed={candidate.column === column}
+            className="shrink-0 rounded-md border border-line px-3 py-2 text-left text-sm hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:border-accent aria-pressed:bg-accent/10"
+            onClick={() => setPicked(candidate.column)}>
+            <span className="block font-mono text-accent-strong">{candidate.column}</span>
+            <span className="block max-w-44 truncate text-xs text-muted">{candidate.field.name}</span>
+          </button>
+        ))}
       </div>
-      <div className="mt-2 overflow-hidden rounded-md border border-line bg-raised">
+      <div className="field-readout my-3 grid items-center gap-4 sm:grid-cols-[2fr_3fr]" key={column}>
+        <div className="wrap-anywhere">
+          <h3 className="text-sm text-muted">{field.name}</h3>
+          <div className="my-1 text-3xl font-medium tracking-tight tabular-nums">
+            {value === null ? "Unknown" : formatValue(value, 4)}
+            {value !== null && field.unit !== "none" && <small className="ml-2 text-base text-muted">{field.unit}</small>}
+          </div>
+          <Confidence text={field.confidence} />
+        </div>
+        <div className="text-sm wrap-anywhere">
+          <div className="mb-2 flex gap-5 border-b border-line">
+            {["Evidence", "Formula"].map((label, index) => (
+              <button key={label} aria-pressed={formula === (index === 1)} onClick={() => setFormula(index === 1)}
+                className="border-b-2 border-transparent pb-1 text-muted aria-pressed:border-accent aria-pressed:text-ink">{label}</button>
+            ))}
+          </div>
+          <p>{formula ? <code>{field.formula || "Unknown"}</code> : field.evidence}</p>
+          <p className="mt-1 text-xs text-muted">{formula ? fieldPosition(field) : INDEPENDENT[field.independent]}</p>
+        </div>
+      </div>
+      <div className="mt-2 overflow-hidden rounded-md border border-line bg-surface">
         <Chart
           label={`${info.label} of each live record, with the stretches in Earth's shadow shaded`}
           option={chart}
-          height={200}
+          height={160}
         />
       </div>
       <p className="mt-2 text-xs text-muted">
@@ -166,4 +193,12 @@ export function ReplayPlot({ fields, table, time }: ReplayPlotProps) {
       </p>
     </div>
   );
+}
+
+/** Never carry an earlier measurement into a message with no matching record. */
+export function messageValue(strip: Strip, time: number, frame: number): number | null {
+  for (let i = positionAt(strip, time); i >= 0 && strip.time[i] === time; i--) {
+    if (strip.frameRow[i] === frame) return strip.value[i];
+  }
+  return null;
 }
