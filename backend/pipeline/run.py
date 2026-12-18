@@ -215,6 +215,10 @@ def run(
         run_steps(norad, check_only, make_model, min_messages, status)
     except PipelineError as error:
         return fail(status, str(error))
+    except KeyboardInterrupt:
+        # Ctrl-C, or the stop signal that the command turns into it. Without
+        # this the status would stay `running` forever as well.
+        return fail(status, "The run was stopped from outside before it finished.")
     except Exception as error:
         # A fault in the pipeline itself. Without this the status would stay
         # `running` forever and the start page would wait for nothing.

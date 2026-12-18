@@ -44,6 +44,30 @@ repository root. This file is never committed.
 }
 ```
 
+The pipeline can ask Claude in place of Grok. These entries of `config.json`
+choose the model:
+
+| Entry | Meaning |
+|-------|---------|
+| `provider` | `grok` or `claude`: the model the pipeline asks. Without this entry it is Grok |
+| `claude` | The Claude API key. Needed when `provider` is `claude` |
+| `claude_model` | The name of the Claude model, as the Claude API expects it. Needed when `provider` is `claude` |
+| `claude_effort` | Optional. `low`, `medium`, `high`, `xhigh` or `max`. It is sent to Claude as the effort level. Without it the model's own default applies. Which levels a model accepts is decided by the API |
+
+```
+{
+  "satnogs": "the SatNOGS DB token",
+  "provider": "claude",
+  "claude": "your Claude API key",
+  "claude_model": "the name of the Claude model",
+  "claude_effort": "low"
+}
+```
+
+`claude` is a token like `satnogs` and `grok`: never print it, never log it,
+never commit it. The agent log and the report of every run name the
+provider, the model and the effort.
+
 Simon and Philipp also need the real SamSat data. Adrian sends you
 `samsat-data.zip`. Unzip it in the repository root, so that
 `data/61784/frames.csv` exists.
