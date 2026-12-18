@@ -172,3 +172,25 @@ export function sunlightColumns(columns: ValueColumn[], table: Table, live: Live
       right.effect - left.effect,
   );
 }
+
+// Use declared units only. A raw channel or a counter can track the light
+// perfectly without telling the viewer how a physical quantity changes.
+const REPLAY_UNITS = new Set(["mV", "V", "mA", "A", "°C", "degC", "K", "mAh", "Ah", "mW", "W", "nT", "µT", "T"]);
+
+export function replayDefault(columns: ValueColumn[], table: Table, live: LiveRows): string | null {
+  const physical = columns.filter(({ field }) => REPLAY_UNITS.has(field.unit.trim()));
+  if (physical.length === 0) {
+    return sunlightColumns(columns, table, live)[0]?.info.column ?? columns[0]?.column ?? null;
+  }
+
+  let best = physical[0].column;
+  let strongest = -1;
+  for (const { column } of physical) {
+    const effect = lightEffect(splitByLight(recordsOf(table, column, live)));
+    if (effect !== null && effect > strongest) {
+      best = column;
+      strongest = effect;
+    }
+  }
+  return best;
+}
