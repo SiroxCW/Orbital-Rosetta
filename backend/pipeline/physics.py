@@ -25,6 +25,14 @@ TESTS: list[tuple[str, str, Callable[[MessageType], list[Finding]]]] = [
 ]
 
 
+# Said in every report, so that "no finding" is not read as "tested and absent".
+NOT_BUILT = (
+    "Not part of this version, so not run: tests for values that follow Earth's magnetic field, for values "
+    "that swing once per orbit (temperatures), for restart counters and for values that rise over the South "
+    "Atlantic. Stored records are not told apart from live messages."
+)
+
+
 class Deadline:
     """The time limit of a run. When it is reached, testing stops and what was found is kept."""
 
@@ -123,4 +131,4 @@ def match_against_physics(
         if not judgments:
             log.note("The model gave no usable names. These findings are kept with their meaning unknown.")
         decoded += add_fields(findings, judgments, model.name, fields, columns, log)
-    return decoded, test_notes
+    return decoded, [*test_notes, NOT_BUILT]
