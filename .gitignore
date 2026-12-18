@@ -7,3 +7,5 @@ node_modules/
 frontend/dist*/
 __pycache__/
 .pytest_cache/
+/reference/
+/samsat-data.zip
