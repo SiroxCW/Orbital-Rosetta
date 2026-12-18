@@ -1,0 +1,45 @@
+import type { State } from "./api";
+
+interface Look {
+  label: string;
+  /** A sign besides the colour, so the state can be told without seeing colours. */
+  icon: string;
+  colour: string;
+}
+
+const LOOKS: Record<State, Look> = {
+  not_checked: { label: "Not checked", icon: "○", colour: "text-muted border-axis" },
+  running: { label: "Running", icon: "", colour: "text-accent-strong border-accent" },
+  ready: { label: "Ready to decode", icon: "●", colour: "text-ink border-axis" },
+  not_decodable: { label: "Not decodable", icon: "⊘", colour: "text-warning border-warning" },
+  decoded: { label: "Decoded", icon: "✓", colour: "text-good border-good" },
+  failed: { label: "Failed", icon: "✕", colour: "text-critical border-critical" },
+};
+
+/** The words the app uses for the six states. */
+export function stateLabel(state: State): string {
+  return LOOKS[state].label;
+}
+
+/** The state of a satellite as a small label. */
+export function StateBadge({ state }: { state: State }) {
+  const look = LOOKS[state];
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${look.colour}`}
+    >
+      {state === "running" ? <Spinner /> : <span aria-hidden="true">{look.icon}</span>}
+      {look.label}
+    </span>
+  );
+}
+
+/** A turning ring for "something is in progress". */
+export function Spinner() {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+    />
+  );
+}
