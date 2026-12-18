@@ -27,7 +27,8 @@ test("field search finds evidence, column names and units without dropping unkno
 test("navigation only offers sections present for the result", () => {
   const satellite = list.satellites[0];
   const render = (has, nothing) => renderToStaticMarkup(createElement(DetailNavigation, {
-    detail: { satellite, fields: nothing ? null : fields, has }, nothing,
+    detail: { satellite, fields: nothing ? null : fields, has },
+    hasOrbit: has.orbit, hasValues: has.decoded,
   }));
   assert.equal(render({}, true), "");
   const sparse = render({ orbit: true }, true);

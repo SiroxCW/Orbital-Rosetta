@@ -1,18 +1,19 @@
 import { useEffect, useRef } from "react";
 
-import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { Panel } from "../shared/Panel";
 import { getText } from "./api";
-import type { TextKind } from "./api";
+import type { Source, TextKind } from "./api";
 import { useLoaded } from "./hooks";
 
 interface TextPanelProps {
   norad: number;
   what: TextKind;
+  /** Whose result the text belongs to. */
+  source: Source;
   title: string;
   note: string;
-  /** Whether the file exists. */
+  /** Whether the file exists. Without it the panel is not shown. */
   exists: boolean;
   /** The text is loaded again whenever this changes. */
   version: string;
@@ -21,8 +22,13 @@ interface TextPanelProps {
 }
 
 /** report.md or log.md of a run, as the pipeline wrote it. */
-export function TextPanel({ norad, what, title, note, exists, version, followEnd = false }: TextPanelProps) {
-  const text = useLoaded(exists ? (signal) => getText(norad, what, signal) : null, [norad, what, version]);
+export function TextPanel({ norad, what, source, title, note, exists, version, followEnd = false }: TextPanelProps) {
+  const text = useLoaded(exists ? (signal) => getText(norad, what, source, signal) : null, [
+    norad,
+    what,
+    source,
+    version,
+  ]);
   const box = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (followEnd && box.current !== null) {
@@ -30,9 +36,11 @@ export function TextPanel({ norad, what, title, note, exists, version, followEnd
     }
   }, [followEnd, text.value]);
 
+  if (!exists) {
+    return null;
+  }
   return (
     <Panel id={what} title={title} note={note}>
-      {!exists && <EmptyState>There is no such text for this satellite.</EmptyState>}
       {text.error !== null && <ErrorNote>{text.error}</ErrorNote>}
       {text.value !== null && (
         <pre

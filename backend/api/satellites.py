@@ -28,11 +28,6 @@ class Satellite:
     # Why the result made by hand cannot be shown under the app's own status.
     reference_problem: str | None = None
 
-    def result_dir(self, settings: Settings) -> Path:
-        """The folder this satellite's result files are read from."""
-        folder = settings.reference_dir if self.source == "reference" else settings.results_dir
-        return folder / str(self.status["norad"])
-
 
 def shortlist_numbers(settings: Settings) -> list[int]:
     path = settings.satellites_file

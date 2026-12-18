@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { EmptyState } from "../shared/EmptyState";
 import { formatCount } from "../shared/format";
 import { Table, Td, Th, Tr } from "../shared/Table";
 import type { Field } from "./api";
@@ -27,12 +26,9 @@ export function filterFields(fields: Field[], query: string) {
   );
 }
 
-/** Every field the pipeline found, each with the reason why it is believed. */
+/** Every field of the result, each with the reason why it is believed. */
 export function FieldTable({ fields }: { fields: Field[] }) {
   const [query, setQuery] = useState("");
-  if (fields.length === 0) {
-    return <EmptyState>No field was identified so far.</EmptyState>;
-  }
   const matches = filterFields(fields, query);
   return (
     <>

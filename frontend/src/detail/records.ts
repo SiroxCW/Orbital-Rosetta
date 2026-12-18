@@ -12,6 +12,15 @@ export interface ValueColumn {
 
 export type Illumination = "sunlit" | "penumbra" | "eclipse";
 
+/**
+ * Whether the result says what a field means. It does not when the
+ * confidence is "none", or when the name says that the meaning is unknown
+ * (contracts/README.md, section 4, fields.json).
+ */
+export function meaningIsKnown(field: Field): boolean {
+  return !field.confidence.startsWith("none") && !/\bunknown\b/i.test(field.name);
+}
+
 function cells(table: Table, column: string): Cell[] {
   const found = table.columns[column];
   if (found === undefined) {

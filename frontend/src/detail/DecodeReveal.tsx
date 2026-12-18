@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 
 import { Button } from "../shared/Button";
-import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc, formatValue } from "../shared/format";
 import { Panel } from "../shared/Panel";
@@ -163,11 +162,7 @@ export function DecodeReveal({ norad, fields, table }: DecodeRevealProps) {
   const later = messages.withValues.find((candidate) => candidate > message);
 
   if (table.row_count === 0) {
-    return (
-      <Panel title="One message, decoded">
-        <EmptyState>No message of this satellite was decoded.</EmptyState>
-      </Panel>
-    );
+    return null;
   }
   return (
     <Panel

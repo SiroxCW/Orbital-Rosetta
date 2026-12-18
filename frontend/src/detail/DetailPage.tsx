@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { useParams } from "react-router-dom";
 
 import type { Status } from "../shared/api";
 import { Button, DownloadLink } from "../shared/Button";
-import { EmptyState } from "../shared/EmptyState";
 import { ErrorNote } from "../shared/ErrorNote";
 import { formatCount, formatUtc, formatUtcDay, formatUtcLongDay } from "../shared/format";
 import { NotFoundPage } from "../shared/NotFoundPage";
@@ -11,15 +11,17 @@ import { Notice } from "../shared/Notice";
 import { PageHeader } from "../shared/PageHeader";
 import { Panel } from "../shared/Panel";
 import { Progress } from "../shared/Progress";
+import { Choice } from "../shared/Select";
 import { ManualTestBadge, StateBadge } from "../shared/StateBadge";
 import { decoderAddress, getDecoded, getOrbit } from "./api";
-import type { Detail } from "./api";
+import type { Detail, FieldsFile, Source } from "./api";
 import { DecodeReveal } from "./DecodeReveal";
 import { FieldTable } from "./FieldTable";
 import { useDetail, useLoaded } from "./hooks";
 import { MagneticMap } from "./MagneticMap";
 import { NothingToDecode } from "./NothingToDecode";
 import { OrbitReplay } from "./OrbitReplay";
+import { meaningIsKnown } from "./records";
 import { SumEvidence } from "./SumEvidence";
 import { SunlightEvidence } from "./SunlightEvidence";
 import { TextPanel } from "./TextPanel";
@@ -34,41 +36,14 @@ export function DetailPage() {
   return <SatelliteDetail key={norad} norad={Number(norad)} />;
 }
 
-export function DetailNavigation({ detail, nothing }: { detail: Detail; nothing: boolean }) {
-  const { has, fields } = detail;
-  const sections = [
-    { id: "content", label: "Overview", show: true },
-    { id: "fields", label: "Fields", show: !nothing },
-    { id: "values", label: "Decoded values", show: !nothing && has.decoded && fields !== null },
-    { id: "orbit", label: "Orbit replay", show: has.orbit },
-    { id: "report", label: "Report", show: has.report },
-    { id: "log", label: "Agent log", show: has.log },
-    { id: "decoder", label: "Decoder", show: has.decoder },
-  ].filter((section) => section.show);
-
-  // The browser can reach a shared fragment before the API has supplied its panel.
-  useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
-  }, []);
-
-  if (sections.length === 1) return null;
-  return (
-    <nav aria-label="Satellite sections" className="sticky top-0 z-20 flex items-center gap-4 border-y border-line bg-page text-sm">
-      {detail.satellite.result?.source === "reference" && <ManualTestBadge />}
-      <div className="flex gap-5 overflow-x-auto">
-        {sections.map(({ id, label }) => (
-          <a key={id} href={`#${id}`} className="py-3 font-medium whitespace-nowrap text-ink hover:text-accent-strong focus-visible:-outline-offset-2">
-            {label}
-          </a>
-        ))}
-      </div>
-    </nav>
-  );
-}
-
+// The page tells one story from top to bottom: whose result this is, how
+// much was found, the two proofs, and the satellite on its orbit with one
+// value. Everything else waits under "Details". A part that has nothing to
+// show is left out.
 function SatelliteDetail({ norad }: { norad: number }) {
-  const { detail, error, decode } = useDetail(norad);
+  // The result the reader picked. Null leaves the choice to the app.
+  const [picked, setPicked] = useState<Source | null>(null);
+  const { detail, error, decode } = useDetail(norad, picked);
   if (detail === null) {
     return (
       <div className="space-y-6">
@@ -77,17 +52,10 @@ function SatelliteDetail({ norad }: { norad: number }) {
       </div>
     );
   }
-  const { satellite, status, fields, has } = detail;
-  // A result that was made by hand, shown while the app has no decoded result of its own.
-  const manual = satellite.result?.source === "reference" ? satellite.result : null;
-  // Without any run of the app, that result stands in for the state. After a
-  // run started, the run's own status is shown above it.
-  const standsIn = manual !== null && status.state === "decoded";
-  // The pipeline found nothing to decode, and nobody decoded it by hand.
-  const nothing = status.state === "not_decodable" && fields === null && detail.fields_problem === null;
-  // A manual test and a "nothing to decode" never have all files of a full
-  // run. What they lack is left out instead of shown as a gap.
-  const sparse = manual !== null || nothing;
+  const { satellite, status, fields, has, shown, sources } = detail;
+  const manual = shown === "reference";
+  // Without any run of the app, the manual test stands in for the state.
+  const standsIn = satellite.result?.source === "reference" && status.state === "decoded";
   // Texts and tables are loaded again when the run moved on.
   const version = `${status.state} ${status.step} ${status.fields_found} ${status.message} ${fields?.generated}`;
   return (
@@ -102,7 +70,6 @@ function SatelliteDetail({ norad }: { norad: number }) {
           </div>
         }
       />
-      <DetailNavigation detail={detail} nothing={nothing} />
       {error !== null && <ErrorNote>{error}</ErrorNote>}
       {status.state === "not_decodable" ? (
         <NothingToDecode norad={norad} status={status} hasMessages={has.frames} />
@@ -113,6 +80,7 @@ function SatelliteDetail({ norad }: { norad: number }) {
         <TextPanel
           norad={norad}
           what="run-log"
+          source="pipeline"
           title="Agent log of this run"
           note="The decisions of the agent in the order it made them."
           exists
@@ -120,9 +88,21 @@ function SatelliteDetail({ norad }: { norad: number }) {
           followEnd
         />
       )}
-      {manual !== null && (
+      {sources.pipeline && sources.reference && (
+        <Choice
+          label="Result shown"
+          single
+          options={[
+            { value: "pipeline", label: "Pipeline run" },
+            { value: "reference", label: manualTestLabel(detail.reference_generated) },
+          ]}
+          values={[shown]}
+          onChange={(values) => setPicked(values[0] as Source)}
+        />
+      )}
+      {manual && (
         <Notice
-          title={`The result below is a manual test from ${formatUtcLongDay(manual.generated)}`}
+          title={`This result is a manual test${detail.reference_generated === null ? "" : ` from ${formatUtcLongDay(detail.reference_generated)}`}`}
           aside={
             standsIn ? (
               <Button variant="primary" onClick={decode}>
@@ -131,157 +111,19 @@ function SatelliteDetail({ norad }: { norad: number }) {
             ) : undefined
           }
         >
-          It was not made by a run of this app. The fields, the decoded values and the texts below were worked out by
-          hand in that test. They are shown because the pipeline has no decoded result for this satellite.
+          It was worked out by hand, not by a run of this app.
+          {!sources.pipeline && " It is shown because the pipeline has no result for this satellite."}
         </Notice>
       )}
-
-      {!nothing && (
-        <Panel id="fields" title="Fields" note={<FieldsNote detail={detail} />}>
-          {detail.fields_problem !== null && <ErrorNote>{detail.fields_problem}</ErrorNote>}
-          {fields === null && detail.fields_problem === null && (
-            <EmptyState>No run has written fields for this satellite.</EmptyState>
-          )}
-          {fields !== null && <FieldTable fields={fields.fields} />}
-          {fields !== null && fields.layout_notes.length > 0 && (
-            <div className="mt-4 text-sm text-muted">
-              <p className="font-semibold">Notes on the layout of the messages</p>
-              <ul className="mt-1 list-disc pl-5">
-                {fields.layout_notes.map((note, index) => (
-                  <li key={index}>{note}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </Panel>
-      )}
-
-      <DataViews norad={norad} detail={detail} orbitOnly={nothing} />
-
-      {(has.report || !sparse) && (
-        <TextPanel
-          norad={norad}
-          what="report"
-          title="Report"
-          note={
-            manual !== null
-              ? "The summary that belongs to the manual test."
-              : "The summary the pipeline wrote, with what stayed unknown."
-          }
-          exists={has.report}
-          version={version}
-        />
-      )}
-      {(has.log || !sparse) && (
-        <TextPanel
-          norad={norad}
-          what="log"
-          title="Agent log"
-          note={
-            manual !== null
-              ? "The log that belongs to the manual test."
-              : "The decisions of the agent in the order it made them."
-          }
-          exists={has.log}
-          version={version}
-          followEnd
-        />
-      )}
-
-      {(has.decoder || !sparse) && (
-        <Panel
-          id="decoder"
-          title="Decoder"
-          note="A Kaitai Struct file, the format SatNOGS uses for decoders. The report says whether it was tested on all messages."
-        >
-          {has.decoder ? (
-            <DownloadLink href={decoderAddress(norad)}>Download decoder.ksy</DownloadLink>
-          ) : (
-            <EmptyState>There is no decoder file for this satellite.</EmptyState>
-          )}
-        </Panel>
-      )}
-      {manual !== null && !(has.report && has.log && has.decoder) && (
-        <p className="text-sm text-muted">
-          The manual test has no {missing(has).join(", no ")}. A run of the pipeline writes them.
-        </p>
-      )}
+      {detail.fields_problem !== null && <ErrorNote>{detail.fields_problem}</ErrorNote>}
+      {fields !== null && <Summary fields={fields} manual={manual} running={!manual && status.state === "running"} />}
+      <Result norad={norad} detail={detail} version={version} />
     </div>
   );
 }
 
-/** The files of a full run that this result does not have, in words. */
-function missing(has: Detail["has"]): string[] {
-  return [has.report ? null : "report", has.log ? null : "agent log", has.decoder ? null : "decoder file"].filter(
-    (name) => name !== null,
-  );
-}
-
-interface DataViewsProps {
-  norad: number;
-  detail: Detail;
-  /** Only where the satellite was heard: there are no decoded values to draw. */
-  orbitOnly: boolean;
-}
-
-/** Everything that is drawn from orbit_context.csv and decoded.csv. */
-function DataViews({ norad, detail, orbitOnly }: DataViewsProps) {
-  const { fields, has, satellite, status } = detail;
-  // decoded.csv is complete once it exists, and the pipeline replaces it as
-  // a whole. The time of the result tells when that happened.
-  const wantsDecoded = has.decoded && fields !== null;
-  const decoded = useLoaded(wantsDecoded ? (signal) => getDecoded(norad, signal) : null, [norad, fields?.generated]);
-  // orbit_context.csv is written anew when messages were downloaded again.
-  // It is complete when the run has moved on from the orbit stage.
-  const orbit = useLoaded(has.orbit ? (signal) => getOrbit(norad, signal) : null, [
-    norad,
-    has.orbit,
-    satellite.message_count,
-    status.stage,
-  ]);
-  const values = wantsDecoded && fields !== null ? decoded.value : null;
-  if (orbitOnly) {
-    return has.orbit ? (
-      <div id="orbit">
-        {orbit.error !== null ? <ErrorNote>{orbit.error}</ErrorNote> : <OrbitReplay table={orbit.value} missing={null} />}
-      </div>
-    ) : null;
-  }
-  return (
-    <>
-      <div id="values" className="space-y-6">
-        {!wantsDecoded ? (
-          <Panel title="Decoded values">
-            <EmptyState>There are no decoded values for this satellite.</EmptyState>
-          </Panel>
-        ) : decoded.error !== null ? (
-          <ErrorNote>{decoded.error}</ErrorNote>
-        ) : values === null || fields === null ? (
-          <p className="text-sm text-muted">Loading the decoded values.</p>
-        ) : (
-          <>
-            <DecodeReveal norad={norad} fields={fields.fields} table={values} />
-            <SumEvidence fields={fields.fields} table={values} />
-            <SunlightEvidence fields={fields.fields} table={values} />
-            <Timeline fields={fields.fields} table={values} />
-          </>
-        )}
-      </div>
-      <div id="orbit" className="space-y-6">
-        {orbit.error !== null ? (
-          <ErrorNote>{orbit.error}</ErrorNote>
-        ) : (
-          <>
-            <OrbitReplay
-              table={orbit.value}
-              missing={has.orbit ? null : "The positions of this satellite have not been calculated yet."}
-            />
-            <MagneticMap orbit={orbit.value} fields={fields?.fields ?? null} decoded={values} />
-          </>
-        )}
-      </div>
-    </>
-  );
+function manualTestLabel(generated: string | null): string {
+  return generated === null ? "Manual test" : `Manual test (${formatUtcLongDay(generated)})`;
 }
 
 function Messages({ detail }: { detail: Detail }) {
@@ -297,19 +139,188 @@ function Messages({ detail }: { detail: Detail }) {
   );
 }
 
-/** Says when the result was made, and what kind of claim it is. */
-function FieldsNote({ detail }: { detail: Detail }) {
-  const { fields, status } = detail;
-  if (fields === null) {
-    return <>What the pipeline identified in the messages, each with its evidence.</>;
-  }
+/** How much was found, in one line. */
+function Summary({ fields, manual, running }: { fields: FieldsFile; manual: boolean; running: boolean }) {
+  const found = fields.fields.length;
+  const known = fields.fields.filter(meaningIsKnown).length;
+  return (
+    <p className="text-lg">
+      <strong>{formatCount(found)}</strong> {found === 1 ? "field" : "fields"} found{running && " so far"},{" "}
+      <strong>{formatCount(known)}</strong> with a known meaning.{" "}
+      <span className="text-sm text-muted">
+        {manual ? "Made by hand" : running ? "Last change" : "Result made"}: {formatUtc(fields.generated)}.
+        Well-supported hypotheses until the satellite's team confirms them.
+      </span>
+    </p>
+  );
+}
+
+/** The result that is shown: the proofs and the replay, then everything else under "Details". */
+function Result({ norad, detail, version }: { norad: number; detail: Detail; version: string }) {
+  const { fields, has, satellite, status, shown } = detail;
+  const manual = shown === "reference";
+  // decoded.csv is complete once it exists, and the pipeline replaces it as
+  // a whole. The time of the result tells when that happened.
+  const wantsDecoded = has.decoded && fields !== null;
+  // The table is kept together with the result it belongs to: after a switch
+  // the old one stays loaded for a moment and must not be drawn with the
+  // fields of the other result.
+  const decoded = useLoaded(
+    wantsDecoded ? async (signal) => ({ of: shown, table: await getDecoded(norad, shown, signal) }) : null,
+    [norad, shown, fields?.generated],
+  );
+  // orbit_context.csv is written anew when messages were downloaded again.
+  // It is complete when the run has moved on from the orbit stage.
+  const orbit = useLoaded(has.orbit ? (signal) => getOrbit(norad, signal) : null, [
+    norad,
+    has.orbit,
+    satellite.message_count,
+    status.stage,
+  ]);
+  const list = fields?.fields ?? null;
+  const values = wantsDecoded && decoded.value?.of === shown ? decoded.value.table : null;
+  const hasList = list !== null && list.length > 0;
+  const hasOrbit = has.orbit && orbit.error === null;
   return (
     <>
-      {status.state === "running"
-        ? "Found so far. Last change: "
-        : detail.satellite.result?.source === "reference"
-          ? "Made by hand: "
-          : "Result made: "}
+      {decoded.error !== null && <ErrorNote>{decoded.error}</ErrorNote>}
+      {wantsDecoded && decoded.error === null && values === null && (
+        <p className="text-sm text-muted">Loading the decoded values.</p>
+      )}
+      {list !== null && values !== null && (
+        <>
+          <SumEvidence key={`sum ${shown}`} fields={list} table={values} />
+          <SunlightEvidence key={`sunlight ${shown}`} fields={list} table={values} />
+        </>
+      )}
+      {orbit.error !== null && <ErrorNote>{orbit.error}</ErrorNote>}
+      {hasOrbit && (
+        <div id="orbit">
+          <OrbitReplay table={orbit.value} fields={values === null ? null : list} decoded={values} />
+        </div>
+      )}
+
+      {(hasList || hasOrbit || has.report || has.log || has.decoder) && (
+        <Details>
+          <DetailNavigation detail={detail} hasOrbit={hasOrbit} hasValues={values !== null} />
+          {fields !== null && hasList && (
+            <Panel id="fields" title="Fields" note={<FieldsNote fields={fields} manual={manual} />}>
+              <FieldTable key={shown} fields={fields.fields} />
+              {fields.layout_notes.length > 0 && (
+                <div className="mt-4 text-sm text-muted">
+                  <p className="font-semibold">Notes on the layout of the messages</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {fields.layout_notes.map((note, index) => (
+                      <li key={index}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Panel>
+          )}
+          {list !== null && values !== null && <Timeline fields={list} table={values} />}
+          {hasOrbit && <MagneticMap orbit={orbit.value} fields={values === null ? null : list} decoded={values} />}
+          {list !== null && values !== null && (
+            <div id="values"><DecodeReveal norad={norad} fields={list} table={values} /></div>
+          )}
+          <TextPanel
+            norad={norad}
+            what="report"
+            source={shown}
+            title="Report"
+            note={
+              manual
+                ? "The summary that belongs to the manual test."
+                : "The summary the pipeline wrote, with what stayed unknown."
+            }
+            exists={has.report}
+            version={version}
+          />
+          <TextPanel
+            norad={norad}
+            what="log"
+            source={shown}
+            title="Agent log"
+            note={
+              manual
+                ? "The log that belongs to the manual test."
+                : "The decisions of the agent in the order it made them."
+            }
+            exists={has.log}
+            version={version}
+            followEnd
+          />
+          {has.decoder && (
+            <Panel
+              id="decoder"
+              title="Decoder"
+              note="A Kaitai Struct file, the format SatNOGS uses for decoders. The report says whether it was tested on all messages."
+            >
+              <DownloadLink href={decoderAddress(norad, shown)}>Download decoder.ksy</DownloadLink>
+            </Panel>
+          )}
+        </Details>
+      )}
+    </>
+  );
+}
+
+export function DetailNavigation({ detail, hasOrbit, hasValues }: {
+  detail: Detail;
+  hasOrbit: boolean;
+  hasValues: boolean;
+}) {
+  const { has, fields } = detail;
+  const sections = [
+    { id: "content", label: "Overview", show: true },
+    { id: "orbit", label: "Orbit replay", show: hasOrbit },
+    { id: "fields", label: "Fields", show: fields?.fields.length },
+    { id: "values", label: "Message inspector", show: hasValues },
+    { id: "report", label: "Report", show: has.report },
+    { id: "log", label: "Agent log", show: has.log },
+    { id: "decoder", label: "Decoder", show: has.decoder },
+  ].filter((section) => section.show);
+  if (sections.length === 1) return null;
+  return (
+    <nav aria-label="Satellite sections" className="sticky top-0 z-20 flex items-center gap-4 border-y border-line bg-page text-sm">
+      {detail.shown === "reference" && <ManualTestBadge />}
+      <div className="flex gap-5 overflow-x-auto">
+        {sections.map(({ id, label }) => (
+          <a key={id} href={`#${id}`} className="py-3 font-medium whitespace-nowrap text-ink hover:text-accent-strong focus-visible:-outline-offset-2">
+            {label}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+/**
+ * Everything beyond the story of the page, closed until the reader opens
+ * it. What is inside is only built then: the timeline alone draws one chart
+ * per value.
+ */
+function Details({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer rounded-lg border border-line bg-surface px-5 py-4 hover:bg-raised">
+        <span className="text-base font-semibold">Details</span>
+        <span className="ml-3 text-sm text-muted">
+          Every field with its evidence, all values over time, the magnetic map, single messages, and the files of the
+          result
+        </span>
+      </summary>
+      {open && <div className="mt-6 space-y-6">{children}</div>}
+    </details>
+  );
+}
+
+/** Says when the result was made, and what kind of claim it is. */
+function FieldsNote({ fields, manual }: { fields: FieldsFile; manual: boolean }) {
+  return (
+    <>
+      {manual ? "Made by hand: " : "Last change: "}
       {formatUtc(fields.generated)}. Method: {fields.method}. These are well-supported hypotheses until the satellite's
       team confirms them.
     </>
@@ -324,17 +335,12 @@ function RunPanel({ status, decode }: { status: Status; decode: () => void }) {
       </Panel>
     );
   }
-  if (status.state === "decoded") {
+  if (status.state === "decoded" || status.state === "not_decodable") {
+    // A decoded run speaks through its result, and "nothing to decode" is
+    // shown as a result of its own: see NothingToDecode.
     return null;
   }
-  if (status.state === "not_decodable") {
-    // Shown as a result of its own: see NothingToDecode.
-    return null;
-  }
-  const texts: Record<
-    Exclude<Status["state"], "running" | "decoded" | "not_decodable">,
-    { text: string; button: string }
-  > = {
+  const texts: Record<"not_checked" | "ready" | "failed", { text: string; button: string }> = {
     not_checked: { text: "Nothing was run for this satellite yet.", button: "Decode" },
     ready: { text: "The feasibility check passed. No full run yet.", button: "Decode" },
     failed: { text: "The last run failed.", button: "Try again" },
