@@ -422,7 +422,13 @@ function Replay({ track, fields, decoded }: ReplayProps) {
             </GlobeGuard>
           )}
         </div>
-        <aside className="flex min-h-0 min-w-0 flex-col gap-4">
+        {/*
+          The column takes the height of the map or globe beside it and never
+          sets it: a message with many values would otherwise make the whole
+          page longer and move everything below. The list scrolls instead.
+        */}
+        <aside className="relative min-w-0 lg:min-h-[27rem]">
+          <div className="flex flex-col gap-4 lg:absolute lg:inset-0">
           <div>
             <p className="instrument-label">Moment</p>
             <p className="mt-1 font-mono text-base">{formatUtc(track.timeText[index])}</p>
@@ -439,7 +445,7 @@ function Replay({ track, fields, decoded }: ReplayProps) {
               {record === null ? (
                 <p className="mt-2 text-sm text-muted">This message has no decoded record.</p>
               ) : (
-                <dl className="mt-2 min-h-0 flex-1 overflow-y-auto pr-2 text-sm">
+                <dl className="mt-2 max-h-64 min-h-0 flex-1 overflow-y-auto pr-2 text-sm lg:max-h-none">
                   {/* A message carries one kind of record, so most values are not in it. Only those that are, are listed. */}
                   {columns.map(({ column, label }) => {
                     const value = numberAt(decoded as Table, column, record);
@@ -503,6 +509,7 @@ function Replay({ track, fields, decoded }: ReplayProps) {
               ]}
               choose={(view) => setWantsFlat(view === "2D")}
             />
+          </div>
           </div>
         </aside>
       </div>
