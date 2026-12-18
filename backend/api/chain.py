@@ -31,8 +31,9 @@ from backend.check.checks import FileResult, check_satellite, read_checked_json
 USAGE = "usage: python -m backend.api.chain <norad number> check|decode [<started_at_utc>]"
 MODES = ("check", "decode")
 DATA_FILES = ("frames.csv", "tle_history.json", "meta.json", "orbit_context.csv")
-# The keys of config.json that hold tokens (WORK.md, section 0).
-SECRET_KEYS = ("satnogs", "grok")
+# The keys of config.json that hold tokens: the SatNOGS token (WORK.md,
+# section 0) and the key of each model provider the pipeline can use.
+SECRET_KEYS = ("satnogs", "grok", "claude")
 MAX_REASON_LENGTH = 300
 # The web server takes the lock for an instant when it asks whether a run is
 # active. A runner that starts in that instant waits instead of giving up.
@@ -339,6 +340,12 @@ def run_chain(
             note(chain, f"chain {mode} for satellite {norad}")
             try:
                 return 0 if run_stages(chain) else 1
+            except KeyboardInterrupt:
+                # Ctrl-C on a chain that someone started by hand. The record
+                # is removed below, so without this status.json would say
+                # `running` forever and nothing would tell that the run ended.
+                write_failed(chain, "The run was stopped from outside before it finished.")
+                raise
             except Exception as error:
                 # The start page must not wait forever for a runner that broke.
                 write_failed(chain, f"The chain runner broke: {type(error).__name__}: {error}")

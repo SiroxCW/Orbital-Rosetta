@@ -2,6 +2,34 @@
 
 This document describes what Orbital Rosetta does, what the user gets, and what we can and cannot claim about it. It is not an implementation plan.
 
+It describes the design. Not all of it is built. The next section says where it stands, and the sections after it mark what today's version does.
+
+## Where it stands today
+
+Status on 18 December 2026, the day of the Grok Build Hackathon Vienna.
+
+**Prepared before the hackathon**
+- The idea and these documents.
+- The contracts between the parts of the app (`contracts/`).
+- The deployment setup (`deploy/`).
+- A manual test on SamSat-Ionosphere (61784) from 16 December 2026. A person worked it out by hand, not the tool. The app shows it as "Manual test" and never counts it as a result of its own.
+
+**Built at the hackathon**
+- All code in `backend/` and `frontend/`: the download, the orbit calculation, the decoding pipeline, the API and the web pages.
+
+**What the tool found by itself today**
+- SamSat-Ionosphere: it named 16 fields, among them the four battery cells, the pack voltage as their sum, two solar inputs and the battery current. The manual test found 37.
+- Thybolt-2 and PRATHAM: it reported correctly that their messages are plain text. The app shows this as "Nothing to decode".
+- These are three satellites. It is not a measure of how many satellites the tool can decode.
+
+**Not built yet**
+- The search for outside evidence (step 9 below).
+- Repeated rounds of new hypotheses. Today's version runs its tests once.
+- The repair of a decoder that fails its test. Such a decoder is removed, and the report says so.
+- The tests for temperatures, the magnetic field, restart counters and the South Atlantic. Every report lists them as not run.
+- Telling stored records apart from live messages.
+- The reboot map and the benchmark mode.
+
 ## Purpose
 
 Turn raw satellite telemetry that has no decoder into readable values and a reusable decoder, without any knowledge of the format. The agent treats orbital physics as ground truth: the satellite's position and lighting at every moment are known, so values that react to them can be identified.
@@ -29,40 +57,44 @@ Turn raw satellite telemetry that has no decoder into readable values and a reus
 
 ## How it reaches an answer
 
-1. **Check that decoding is possible.** Data that looks like random noise is reported as encrypted or scrambled. Plain text is reported as already readable. In both cases the agent stops instead of guessing.
-2. **Clean the data.** Remove duplicates and messages produced by ground software. Check each station's timestamps against the orbit: the satellite must have been above that station's horizon when the message arrived. Timestamps that fail are corrected or left out.
-3. **Sort the messages.** Separate different message types and remove the standard radio header. Some satellites replay stored records, which carry their own clock, next to live messages. These are separated and dated.
-4. **Add orbit context.** For every message: was the satellite in sunlight or shadow, and where above Earth was it? The orbit record closest in time is used.
-5. **Find candidate values.** Work out where values start and end, how large they are and how they are encoded.
-6. **Match against physics.** Compare how each candidate behaves over time with the patterns below.
-7. **Name and calibrate.** Assign a name, a unit and a conversion that gives physically sensible numbers.
-8. **Cross-check.** Fields have to agree with each other. Battery cells have to add up to the pack voltage. If solar power drops to zero, battery voltage should start falling.
-9. **Save the blind result, then look for outside evidence.** Mission website, papers, and the team's posts on X. Whatever is found is recorded separately, so it stays clear which fields came from the data alone.
-10. **Produce and verify the decoder.** Compile it, run it against every recorded message, compare the output with the decoded values, and repair what fails.
+The steps of the design. Each one says what today's version does.
 
-Steps 5 to 8 repeat until no new fields are found.
+1. **Check that decoding is possible.** Data that looks like random noise is reported as encrypted or scrambled. Plain text is reported as already readable. In both cases the agent stops instead of guessing. *Today: built. Clear cases are decided by fixed limits, the others by the model, which sees only the measured numbers. Fewer than 1,000 messages also count as not decodable.*
+2. **Clean the data.** Remove duplicates and messages produced by ground software. Check each station's timestamps against the orbit: the satellite must have been above that station's horizon when the message arrived. Timestamps that fail are corrected or left out. *Today: duplicates are marked and left out of the tests. Timestamps are checked. A station clock that is off by whole hours is corrected, other failing timestamps are left out. Messages from ground software are not recognised.*
+3. **Sort the messages.** Separate different message types and remove the standard radio header. Some satellites replay stored records, which carry their own clock, next to live messages. These are separated and dated. *Today: message types and the radio header are built. Stored records are not told apart from live messages.*
+4. **Add orbit context.** For every message: was the satellite in sunlight or shadow, and where above Earth was it? The orbit record closest in time is used. *Today: built.*
+5. **Find candidate values.** Work out where values start and end, how large they are and how they are encoded. *Today: built. Every position is read in several ways, and nothing is decided at this step.*
+6. **Match against physics.** Compare how each candidate behaves over time with the patterns below. *Today: three tests, see the table below.*
+7. **Name and calibrate.** Assign a name, a unit and a conversion that gives physically sensible numbers. *Today: built. The model names a value only after it passed a test. A value without a usable name is kept with its meaning marked as unknown.*
+8. **Cross-check.** Fields have to agree with each other. Battery cells have to add up to the pack voltage. If solar power drops to zero, battery voltage should start falling. *Today: the test for values that add up. No other cross-check.*
+9. **Save the blind result, then look for outside evidence.** Mission website, papers, and the team's posts on X. Whatever is found is recorded separately, so it stays clear which fields came from the data alone. *Today: not built. Every result is blind, and says so.*
+10. **Produce and verify the decoder.** Compile it, run it against every recorded message, compare the output with the decoded values, and repair what fails. *Today: built, except the repair. A decoder that fails its test is removed. Without the Kaitai Struct compiler on the machine, the report says that the decoder was not tested.*
+
+In the design, steps 5 to 8 repeat until no new fields are found. Today's version runs them once, and the tests of step 6 stop at a time limit of 10 minutes.
 
 ## Physics patterns
 
-| Behaviour in the data | Conclusion |
-|---|---|
-| Counts up at a steady rate | Clock or uptime |
-| Never changes | Satellite ID or fixed header |
-| Rarely steps up by 1, and uptime resets with it | Reboot counter |
-| High in sunlight, near zero in shadow | Solar panel current or power |
-| Falls in shadow, recovers in sunlight | Battery voltage |
-| Slow swing once per orbit | Temperature |
-| Several values add up to another value in the same message | Parts and their total, such as battery cells and pack voltage |
-| Follows Earth's magnetic field along the orbit | Magnetometer |
-| Spikes over the South Atlantic radiation hotspot | Radiation or error counter |
-| Matches the computed position | GPS latitude, longitude, altitude |
-| Looks like noise | Checksum, or not a real field |
+| Behaviour in the data | Conclusion | Tested today |
+|---|---|---|
+| Counts up at a steady rate | Clock or uptime | yes |
+| Never changes | Satellite ID or fixed header | no |
+| Rarely steps up by 1, and uptime resets with it | Reboot counter | no |
+| High in sunlight, near zero in shadow | Solar panel current or power | yes |
+| Falls in shadow, recovers in sunlight | Battery voltage | yes, as a difference between sunlight and shadow |
+| Slow swing once per orbit | Temperature | no |
+| Several values add up to another value in the same message | Parts and their total, such as battery cells and pack voltage | yes |
+| Follows Earth's magnetic field along the orbit | Magnetometer | no |
+| Spikes over the South Atlantic radiation hotspot | Radiation or error counter | no |
+| Matches the computed position | GPS latitude, longitude, altitude | no |
+| Looks like noise | Checksum, or not a real field | no |
+
+A value that shows in none of today's three tests stays unidentified.
 
 ## Features built on the decoded data
 
 ### Health timeline
 
-Battery voltage, state of charge, temperatures and other health values over time for one satellite, including its last period before it went silent or left orbit. This is the view a team needs to find out how a satellite aged and why it failed.
+Every decoded value over time for one satellite, for example battery voltages and solar inputs, including its last period before it went silent or left orbit. This is the view a team needs to find out how a satellite aged and why it failed. Which values it shows depends on what was identified.
 
 ### Orbit replay
 
@@ -72,6 +104,7 @@ A flat world map that shows where the satellite was at the moment each message w
 - The messages of the 30 minutes before the chosen moment are coloured by the satellite's lighting: sunlight, half shadow or Earth's shadow.
 - The night side of the Earth is shaded for the chosen moment. This is night on the ground. It is not the satellite's shadow: at its height the satellite is still in sunlight some way into the night side.
 - Messages whose receive time does not fit the orbit are left out, and the view says how many.
+- Below the map, one decoded value is plotted record after record. There the stretches are shaded in which the satellite itself was in Earth's shadow, as calculated from its orbit.
 
 ### Magnetic map
 
@@ -97,14 +130,21 @@ Limits: a satellite without an uptime counter gets no reliable map. Only the lat
 
 Deterministic parts: orbit calculation, data cleaning and statistics.
 
-Agent parts:
+Agent parts in the design:
 - choosing which hypotheses to test next
 - judging ambiguous results (current vs. voltage, which sensor, which unit)
 - handling satellite-specific quirks without new hand-written rules
 - finding and using outside evidence
 - writing, testing and repairing the decoder
 
-The agent runs on Grok.
+In today's version the model judges and plain code does everything else, including the tests, the decoder file and its test. The model is asked three things:
+- whether the data can be decoded at all, when the measured numbers are not a clear case
+- which bytes mark the type of a message
+- what a value that passed a test is: name, unit, conversion and confidence
+
+The model cannot add a field of its own. The evidence text of a field is built from the measured numbers, and the model's reason is added to it. Every judgment is written to the agent log.
+
+The model is Grok or Claude. `config.json` says which one a run uses. The log and the report of every run name the provider, the model and the effort level.
 
 ## What the user sees
 
@@ -122,7 +162,7 @@ Closed under "Details" until the reader opens it:
 7. **Health timeline:** every decoded value over time, coloured by the satellite's lighting.
 8. **Magnetic map:** the model of Earth's magnetic field, and next to it a decoded value when one was received live.
 9. **One message, decoded:** a message as hex, exactly as it was received, next to the values read from it. The bytes of a field are not highlighted yet. The table says where each field stands.
-10. **Report and agent log:** what was found, what stayed unknown, and the hypotheses tried, accepted and rejected.
+10. **Report and agent log:** what was found, what stayed unknown, which tests were run and which were not, and what the model decided and why.
 11. **Decoder download:** a Kaitai Struct file, the format SatNOGS uses.
 
 A part that has nothing to show is left out. The page does not fill it with "No data". The reboot map is not built yet.
@@ -138,9 +178,9 @@ The charts draw the bulk of the values. A few values far outside are counted and
 - **Evidence per field.** Every label comes with the pattern that supports it.
 - **Independent evidence only.** A signal that was used to calibrate something cannot also count as proof for it. Each piece of evidence is marked as independent or not.
 - **Unknown stays unknown.** Bytes the agent cannot explain are marked as unidentified, not guessed.
-- **Blind first.** The result from data alone is saved before any published information is looked at.
+- **Blind first.** The result from data alone is saved before any published information is looked at. Today's version looks at no published information at all, so every result is blind.
 - **Tested decoder.** A decoder file that compiles is not yet a working decoder. It counts only when it reproduces the decoded values for all messages.
-- **Benchmark mode.** Run the agent on a satellite whose format is already known, with that knowledge hidden. The result is a score: how many fields were found and labelled correctly. A natural test set exists: 184 satellites have a published format in gr-satellites but no decoded data in SatNOGS.
+- **Benchmark mode (planned, not built yet).** Run the agent on a satellite whose format is already known, with that knowledge hidden. The result is a score: how many fields were found and labelled correctly. A natural test set exists: 184 satellites have a published format in gr-satellites but no decoded data in SatNOGS.
 
 ## How big is the gap
 
@@ -190,6 +230,8 @@ For comparison: the 210 decoded satellites are the result of volunteers writing 
 
 - Starts from already received and demodulated messages. No radio signal processing.
 - Values with no physical signature, such as software flags or settings, cannot be identified from physics alone. Most satellites will be decoded in part, not in full.
+- Today's version runs three tests. On SamSat-Ionosphere it named 16 fields, where the manual test found 37.
+- The tool does not yet recognise filler values. Where a part gives no reading, as a solar input in shadow, the raw number is shown as if it were a measurement.
 - Low satellites change their orbit quickly, so the orbit history has to be dense enough for the whole period.
 - Often one or a few stations supply most messages. Live data then covers only parts of the orbit.
 - Timestamps come from volunteer stations and can be wrong.
