@@ -85,6 +85,32 @@ def claude_model(client: FakeClaudeClient, effort: str | None = None) -> Provide
 def test_without_a_provider_entry_grok_is_used(tmp_path: Path) -> None:
     settings = read_settings(write_config(tmp_path, {"grok": "grok-key", "grok_model": "grok-test-model"}))
     assert (settings.provider, settings.key, settings.model_name) == ("grok", "grok-key", "grok-test-model")
+    assert "grok-key" not in repr(settings)
+
+
+def test_llm_validation_rejects_unhashable_bool_and_empty_lists() -> None:
+    from backend.pipeline.findings import Finding, Reading, checked_judgments, reading_problem
+    from backend.pipeline.message_types import checked_markers
+
+    assert reading_problem({"role": ["bad"]}, {"counter"}) is not None
+    assert reading_problem({"role": {"bad": 1}}, {"counter"}) is not None
+
+    fake_group = SimpleNamespace(length=10, marker_candidates={0: {1: 5}})
+    assert checked_markers({"groups": []}, [fake_group]) is None
+    assert checked_markers({"groups": [{"length": [10], "marker_offsets": [0], "reason": "x"}]}, [fake_group]) is None
+    assert checked_markers({"groups": [{"length": 10, "marker_offsets": [False], "reason": "x"}]}, [fake_group]) is None
+
+    fake_finding = Finding(
+        test="clock",
+        message_type=SimpleNamespace(label="A"),
+        readings=[Reading("counter", SimpleNamespace(), "ev")],
+        measured={},
+        strength=1.0,
+        independent="yes",
+    )
+    judgments, problems = checked_judgments({"findings": []}, [fake_finding])
+    assert judgments == {}
+    assert problems == ['the list "findings" is empty']
 
 
 def test_provider_claude_uses_the_claude_entries(tmp_path: Path) -> None:

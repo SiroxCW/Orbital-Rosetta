@@ -136,19 +136,22 @@ def describe(group: LengthGroup) -> dict[str, Any]:
 def checked_markers(data: dict[str, Any], groups: list[LengthGroup]) -> dict[int, tuple[list[int], str]] | None:
     """Length -> (marker offsets, reason), or None when the answer does not have the agreed form."""
     answers = data.get("groups")
-    if not isinstance(answers, list):
+    if not isinstance(answers, list) or (groups and not answers):
         return None
     allowed = {group.length: set(group.marker_candidates) for group in groups}
     markers: dict[int, tuple[list[int], str]] = {}
     for answer in answers:
-        if not isinstance(answer, dict) or answer.get("length") not in allowed:
+        if not isinstance(answer, dict):
+            return None
+        length = answer.get("length")
+        if type(length) is not int or length not in allowed:
             return None
         offsets, reason = answer.get("marker_offsets"), answer.get("reason")
-        if not isinstance(offsets, list) or not set(offsets) <= allowed[answer["length"]]:
+        if not isinstance(offsets, list) or not all(type(o) is int and o in allowed[length] for o in offsets):
             return None
         if not isinstance(reason, str):
             return None
-        markers[answer["length"]] = (sorted(set(offsets)), " ".join(reason.split()))
+        markers[length] = (sorted(set(offsets)), " ".join(reason.split()))
     return markers
 
 

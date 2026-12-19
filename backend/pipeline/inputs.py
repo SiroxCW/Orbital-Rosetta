@@ -64,14 +64,16 @@ def read_frames(path: Path) -> list[tuple[bytes, str]]:
     if not path.is_file():
         raise PipelineError(f"{path} does not exist. Run the download first.")
     frames = []
-    for row, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
-        parts = line.split("|")
-        if len(parts) != 4:
-            raise PipelineError(f"{path} row {row} has {len(parts)} parts instead of 4.")
-        try:
-            frames.append((bytes.fromhex(parts[1]), parts[3]))
-        except ValueError:
-            raise PipelineError(f"{path} row {row}: the message is not hex.") from None
+    with path.open(encoding="utf-8") as file:
+        for row, raw_line in enumerate(file):
+            line = raw_line.rstrip("\r\n")
+            parts = line.split("|")
+            if len(parts) != 4:
+                raise PipelineError(f"{path} row {row} has {len(parts)} parts instead of 4.")
+            try:
+                frames.append((bytes.fromhex(parts[1]), parts[3]))
+            except ValueError:
+                raise PipelineError(f"{path} row {row}: the message is not hex.") from None
     return frames
 
 

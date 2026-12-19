@@ -8,7 +8,7 @@ error text.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ NO_CLAUDE_EFFORT = "not set (the model's default applies)"
 @dataclass(frozen=True)
 class Settings:
     provider: str
-    key: str
+    key: str = field(repr=False)
     model_name: str
     # Only for Claude. None: the entry is not set and nothing is sent.
     claude_effort: str | None

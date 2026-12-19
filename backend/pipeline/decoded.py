@@ -1,8 +1,9 @@
 """Step 5: results/<norad>/decoded.csv, one row per message, linked by `frame_row`."""
 
 from pathlib import Path
+from typing import Literal
 
-from backend.pipeline.candidates import decode
+from backend.pipeline.candidates import kind_width
 from backend.pipeline.framing import Parsed
 from backend.pipeline.outputs import write_table
 from backend.pipeline.physics import DecodedColumn
@@ -62,11 +63,15 @@ def as_text(value: float) -> str:
 def decoded_values(parsed: list[Parsed], labels: list[str], columns: list[DecodedColumn]) -> dict[str, dict[int, str]]:
     """The value of every identified field in every message of its type, duplicates included."""
     values: dict[str, dict[int, str]] = {column.column: {} for column in columns}
-    by_label: dict[str, list[DecodedColumn]] = {}
+    by_label: dict[str, list[tuple[DecodedColumn, int, Literal["big", "little"], bool]]] = {}
     for column in columns:
-        by_label.setdefault(column.label, []).append(column)
+        byte_order: Literal["big", "little"] = "big" if column.kind.endswith("BE") else "little"
+        spec = (column, kind_width(column.kind), byte_order, column.kind.startswith("i"))
+        by_label.setdefault(column.label, []).append(spec)
     for item, label in zip(parsed, labels):
-        for column in by_label.get(label, []):
-            raw = decode(item.payload, column.offset, column.kind)
-            values[column.column][item.message.row] = as_text(raw * column.factor)
+        payload = item.payload
+        row = item.message.row
+        for column, width, byte_order, signed in by_label.get(label, ()):
+            raw = int.from_bytes(payload[column.offset : column.offset + width], byte_order, signed=signed)
+            values[column.column][row] = as_text(raw * column.factor)
     return values

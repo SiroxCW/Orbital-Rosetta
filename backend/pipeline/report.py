@@ -12,6 +12,10 @@ CAVEAT = (
 )
 
 
+def record_label(field: dict[str, Any]) -> str:
+    return field["record"].split(" ")[0]
+
+
 def field_table(fields: list[dict[str, Any]]) -> list[str]:
     if not fields:
         return ["No field passed a test in this run."]
@@ -20,7 +24,7 @@ def field_table(fields: list[dict[str, Any]]) -> list[str]:
         "|---|---|---|---|---|---|---|",
     ]
     for field in fields:
-        where = f"{field['record'].split(' ')[0]}, offset {field['offset']}"
+        where = f"{record_label(field)}, offset {field['offset']}"
         cells = (field["name"], where, field["type"], field["unit"], field["formula"], field["confidence"])
         lines.append("| " + " | ".join(str(cell).replace("|", "/") for cell in cells) + f" | {field['independent']} |")
     return lines
@@ -33,7 +37,7 @@ def evidence_list(fields: list[dict[str, Any]]) -> list[str]:
 def unexplained_bytes(message_type: MessageType, fields: list[dict[str, Any]]) -> int:
     explained: set[int] = set()
     for field in fields:
-        if field["record"].split(" ")[0] == message_type.label:
+        if record_label(field) == message_type.label:
             explained.update(range(field["offset"], field["offset"] + kind_width(field["type"])))
     return message_type.length - len(explained)
 

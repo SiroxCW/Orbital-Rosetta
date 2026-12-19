@@ -67,48 +67,60 @@ def as_signed(values: list[int], width: int) -> list[int]:
     return [value - full if value >= half else value for value in values]
 
 
-def best_sign(values: list[int], width: int) -> tuple[list[int], bool]:
+def best_sign(values: list[int], width: int) -> tuple[list[int], bool, int, int]:
     """Reads the values as signed when that makes their range at least twice as narrow."""
-    low, high = span(values)
+    ordered = sorted(values)
+    low, high = percentile(ordered, 0.01), percentile(ordered, 0.99)
+    half = 1 << (8 * width - 1)
+    # Constant or never sets the sign bit: signed interpretation is identical.
+    if ordered[0] == ordered[-1] or ordered[-1] < half:
+        return values, False, low, high
     signed = as_signed(values, width)
-    signed_low, signed_high = span(signed)
+    signed_ordered = sorted(signed)
+    signed_low, signed_high = percentile(signed_ordered, 0.01), percentile(signed_ordered, 0.99)
     if 2 * (signed_high - signed_low) <= high - low:
-        return signed, True
-    return values, False
+        return signed, True, signed_low, signed_high
+    return values, False, low, high
 
 
-def neighbour_pairs(members: list[Parsed]) -> list[int]:
-    """Indexes i where member i and member i + 1 were received shortly after each other."""
+def neighbour_pairs(members: list[Parsed], max_gap: timedelta = NEIGHBOUR_GAP) -> list[tuple[int, int]]:
+    """Adjacent trusted index pairs (i, j) received within `max_gap` of each other."""
+    trusted = [index for index, parsed in enumerate(members) if parsed.message.time_trusted]
     return [
-        index
-        for index in range(len(members) - 1)
-        if timedelta(0) < members[index + 1].message.frame_utc - members[index].message.frame_utc <= NEIGHBOUR_GAP
+        (first, second)
+        for first, second in zip(trusted, trusted[1:])
+        if timedelta(0) < members[second].message.frame_utc - members[first].message.frame_utc <= max_gap
     ]
 
 
-def roughness(values: list[int], pairs: list[int], low: int, high: int) -> float | None:
+def roughness(values: list[int], pairs: list[tuple[int, int]], low: int, high: int) -> float | None:
     if len(pairs) < MIN_NEIGHBOUR_PAIRS:
         return None
     if high == low:
         return 0.0
-    mean_step = sum(abs(values[index + 1] - values[index]) for index in pairs) / len(pairs)
+    mean_step = sum(abs(values[second] - values[first]) for first, second in pairs) / len(pairs)
     return round(mean_step / (high - low), 4)
 
 
-def read_candidate(members: list[Parsed], pairs: list[int], offset: int, reading: tuple[str, int, str]) -> Candidate:
+def read_candidate(
+    members: list[Parsed], pairs: list[tuple[int, int]], offset: int, reading: tuple[str, int, str]
+) -> Candidate:
     name, width, byte_order = reading
-    unsigned = [int.from_bytes(parsed.payload[offset : offset + width], byte_order) for parsed in members]
-    values, signed = best_sign(unsigned, width)
-    low, high = span(values)
+    if width == 1:
+        unsigned = [parsed.payload[offset] for parsed in members]
+    else:
+        unsigned = [int.from_bytes(parsed.payload[offset : offset + width], byte_order) for parsed in members]
+    values, signed, low, high = best_sign(unsigned, width)
+    distinct = len(set(values))
     return Candidate(
         offset=offset,
         kind=name.replace("u", "i", 1) if signed else name,
         width=width,
         values=values,
-        distinct=len(set(values)),
+        distinct=distinct,
         low=low,
         high=high,
-        roughness=roughness(values, pairs, low, high),
+        roughness=0.0 if distinct == 1 else roughness(values, pairs, low, high),
     )
 
 
