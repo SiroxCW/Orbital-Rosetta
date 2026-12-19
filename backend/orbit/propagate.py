@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sgp4.api import Satrec, jday
 
@@ -16,9 +17,27 @@ WGS84_F = 1.0 / 298.257223563
 WGS84_E2 = WGS84_F * (2.0 - WGS84_F)
 WGS84_B_KM = WGS84_A_KM * (1.0 - WGS84_F)
 
-R_EARTH_KM = 6378.137
+R_EARTH_KM = WGS84_A_KM
 R_SUN_KM = 696000.0
 AU_KM = 149597870.7
+
+_SECONDS_PER_DAY = 86400.0
+_J2000_JD = 2451545.0
+_DAYS_PER_JULIAN_CENTURY = 36525.0
+_POLE_LAT_THRESHOLD_RAD = math.radians(89.9)
+
+
+@dataclass(frozen=True, slots=True)
+class StationGeometry:
+    """Precomputed ground station ECEF position and ENU trig factors."""
+
+    sx: float
+    sy: float
+    sz: float
+    sin_lat: float
+    cos_lat: float
+    sin_lon: float
+    cos_lon: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,16 +87,27 @@ def compile_tles(records: list[TleRecord]) -> list[CompiledTle]:
     return compiled
 
 
-def propagate_frame(
-    dt_utc: datetime, tles: list[CompiledTle]
+def _normalize_utc(dt_utc: datetime) -> datetime:
+    if dt_utc.tzinfo is None:
+        raise ValueError(f"Expected timezone-aware UTC datetime, got naive datetime: {dt_utc!r}")
+    return dt_utc.astimezone(timezone.utc)
+
+
+def _propagate_jday(
+    dt_utc: datetime,
+    jd: float,
+    fr: float,
+    tles: list[CompiledTle],
+    epoch_timestamps: Sequence[float] | None = None,
 ) -> tuple[tuple[float, float, float], float]:
-    """Propagate to ``dt_utc`` using the closest valid TLE, returning ``(r_teme_km, tle_age_days)``."""
     if not tles:
         raise ValueError("TLE list must not be empty")
-    jd, fr = datetime_to_jday(dt_utc)
     dt_ts = dt_utc.timestamp()
 
-    idx = bisect_left(tles, dt_ts, key=lambda item: item.epoch_ts)
+    if epoch_timestamps is not None:
+        idx = bisect_left(epoch_timestamps, dt_ts)
+    else:
+        idx = bisect_left(tles, dt_ts, key=lambda item: item.epoch_ts)
     left = idx - 1
     right = idx
 
@@ -100,7 +130,7 @@ def propagate_frame(
 
         err, r_teme, _vel = tle.satrec.sgp4(jd, fr)
         if err == 0 and all(math.isfinite(c) for c in r_teme):
-            tle_age_days = abs(dt_ts - tle.epoch_ts) / 86400.0
+            tle_age_days = abs(dt_ts - tle.epoch_ts) / _SECONDS_PER_DAY
             return (float(r_teme[0]), float(r_teme[1]), float(r_teme[2])), tle_age_days
 
     raise ValueError(
@@ -108,9 +138,31 @@ def propagate_frame(
     )
 
 
+def propagate_frame(
+    dt_utc: datetime, tles: list[CompiledTle]
+) -> tuple[tuple[float, float, float], float]:
+    """Propagate to ``dt_utc`` using the closest valid TLE, returning ``(r_teme_km, tle_age_days)``."""
+    utc = _normalize_utc(dt_utc)
+    jd, fr = datetime_to_jday(utc)
+    return _propagate_jday(utc, jd, fr, tles)
+
+
+def propagate_to_ecef(
+    dt_utc: datetime,
+    tles: list[CompiledTle],
+    epoch_timestamps: Sequence[float] | None = None,
+) -> tuple[tuple[float, float, float], float, float, float, tuple[float, float, float]]:
+    """Propagate to ``dt_utc`` once and return ``(r_teme, tle_age_days, jd, fr, r_ecef)``."""
+    utc = _normalize_utc(dt_utc)
+    jd, fr = datetime_to_jday(utc)
+    r_teme, tle_age_days = _propagate_jday(utc, jd, fr, tles, epoch_timestamps)
+    r_ecef = teme_to_ecef(r_teme, gmst_rad(jd, fr))
+    return r_teme, tle_age_days, jd, fr, r_ecef
+
+
 def gmst_rad(jd: float, fr: float) -> float:
     """Compute IAU-82 Greenwich Mean Sidereal Time in radians from ``jd + fr``."""
-    tut1 = ((jd - 2451545.0) + fr) / 36525.0
+    tut1 = ((jd - _J2000_JD) + fr) / _DAYS_PER_JULIAN_CENTURY
     gmst_sec = (
         67310.54841
         + (876600.0 * 3600.0 + 8640184.812866) * tut1
@@ -162,7 +214,7 @@ def ecef_to_geodetic_wgs84(
 
     sin_lat = math.sin(lat_rad)
     n_val = WGS84_A_KM / math.sqrt(1.0 - WGS84_E2 * sin_lat * sin_lat)
-    if abs(lat_rad) < math.radians(89.9):
+    if abs(lat_rad) < _POLE_LAT_THRESHOLD_RAD:
         alt_km = p / math.cos(lat_rad) - n_val
     else:
         alt_km = abs(z) / abs(sin_lat) - n_val * (1.0 - WGS84_E2)
@@ -186,29 +238,51 @@ def _geodetic_to_ecef_wgs84(
     )
 
 
-def station_elevation_deg(
-    r_sat_ecef_km: tuple[float, float, float],
-    station_lat_deg: float,
-    station_lon_deg: float,
-) -> float:
-    """Compute satellite elevation angle (deg) above a ground station's horizon."""
-    sx, sy, sz = _geodetic_to_ecef_wgs84(station_lat_deg, station_lon_deg, 0.0)
-    dx = r_sat_ecef_km[0] - sx
-    dy = r_sat_ecef_km[1] - sy
-    dz = r_sat_ecef_km[2] - sz
-
+def make_station_geometry(station_lat_deg: float, station_lon_deg: float) -> StationGeometry:
+    """Precompute ECEF coordinates and trig values for a ground station at sea level."""
     lat = math.radians(station_lat_deg)
     lon = math.radians(station_lon_deg)
     sin_lat = math.sin(lat)
     cos_lat = math.cos(lat)
     sin_lon = math.sin(lon)
     cos_lon = math.cos(lon)
+    n_val = WGS84_A_KM / math.sqrt(1.0 - WGS84_E2 * sin_lat * sin_lat)
+    return StationGeometry(
+        sx=n_val * cos_lat * cos_lon,
+        sy=n_val * cos_lat * sin_lon,
+        sz=n_val * (1.0 - WGS84_E2) * sin_lat,
+        sin_lat=sin_lat,
+        cos_lat=cos_lat,
+        sin_lon=sin_lon,
+        cos_lon=cos_lon,
+    )
 
-    east = -sin_lon * dx + cos_lon * dy
-    north = -sin_lat * cos_lon * dx - sin_lat * sin_lon * dy + cos_lat * dz
-    up = cos_lat * cos_lon * dx + cos_lat * sin_lon * dy + sin_lat * dz
+
+def station_elevation_from_geometry(
+    r_sat_ecef_km: tuple[float, float, float],
+    geom: StationGeometry,
+) -> float:
+    """Compute satellite elevation angle (deg) above a precomputed ground station horizon."""
+    dx = r_sat_ecef_km[0] - geom.sx
+    dy = r_sat_ecef_km[1] - geom.sy
+    dz = r_sat_ecef_km[2] - geom.sz
+
+    east = -geom.sin_lon * dx + geom.cos_lon * dy
+    north = -geom.sin_lat * geom.cos_lon * dx - geom.sin_lat * geom.sin_lon * dy + geom.cos_lat * dz
+    up = geom.cos_lat * geom.cos_lon * dx + geom.cos_lat * geom.sin_lon * dy + geom.sin_lat * dz
 
     return math.degrees(math.atan2(up, math.hypot(east, north)))
+
+
+def station_elevation_deg(
+    r_sat_ecef_km: tuple[float, float, float],
+    station_lat_deg: float,
+    station_lon_deg: float,
+) -> float:
+    """Compute satellite elevation angle (deg) above a ground station's horizon."""
+    return station_elevation_from_geometry(
+        r_sat_ecef_km, make_station_geometry(station_lat_deg, station_lon_deg)
+    )
 
 
 def sun_position_eci_km(jd: float, fr: float) -> tuple[float, float, float]:

@@ -256,3 +256,47 @@ def test_clock_fix_idempotent(tmp_path: Path) -> None:
     second_path = run_orbit(99999, data_dir=tmp_path / "data")
     second_bytes = second_path.read_bytes()
     assert second_bytes == first_bytes
+
+
+def test_clock_shift_survives_sgp4_value_error(monkeypatch) -> None:
+    from backend.orbit.clock import detect_station_clock_shifts
+    from backend.orbit.io import FrameRow
+    from backend.orbit.propagate import make_station_geometry, station_elevation_deg, station_elevation_from_geometry
+
+    # Verify StationGeometry matches station_elevation_deg exactly.
+    sat_pos = (4500.0, 1200.0, 5000.0)
+    geom = make_station_geometry(48.1875, 16.375)
+    assert station_elevation_from_geometry(sat_pos, geom) == station_elevation_deg(sat_pos, 48.1875, 16.375)
+
+    frames = [
+        FrameRow(i, "2026-12-10 06:00:00", datetime(2026, 12, 10, 6, i, 0, tzinfo=timezone.utc), "S-JN88ee")
+        for i in range(6)
+    ]
+
+    def fail_propagate(*_args, **_kwargs):
+        raise ValueError("SGP4 failed")
+
+    monkeypatch.setattr("backend.orbit.clock.propagate_to_ecef", fail_propagate)
+    shifts = detect_station_clock_shifts({"S-JN88ee": frames}, {"S-JN88ee": (48.1875, 16.375)}, [])
+    assert shifts == {}
+
+
+def test_naive_datetime_rejected_by_propagate_and_magnetic() -> None:
+    from backend.orbit.magnetic import compute_mag_expected_nt
+    from backend.orbit.propagate import propagate_frame, propagate_to_ecef
+
+    naive = datetime(2026, 12, 10, 6, 0, 0)
+    for fn in (propagate_frame, propagate_to_ecef):
+        try:
+            fn(naive, [])
+        except ValueError as exc:
+            assert "naive" in str(exc).lower()
+        else:
+            raise AssertionError(f"{fn.__name__} accepted a naive datetime")
+
+    try:
+        compute_mag_expected_nt([48.0], [16.0], [500.0], [naive])
+    except ValueError as exc:
+        assert "timezone-aware" in str(exc).lower()
+    else:
+        raise AssertionError("compute_mag_expected_nt accepted a naive datetime")

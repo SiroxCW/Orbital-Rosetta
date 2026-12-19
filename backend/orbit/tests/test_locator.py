@@ -74,6 +74,7 @@ def test_multi_hyphen_station_name() -> None:
         "STATION-JN88zz",
         "STATION-JNAAee",
         "STATION-JN88ee55aa00",
+        "STATION-JN88ßa",
     ],
 )
 def test_missing_or_malformed_locators(observer: str) -> None:

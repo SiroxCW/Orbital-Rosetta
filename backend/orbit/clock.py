@@ -8,13 +8,13 @@ from datetime import timedelta
 from .io import FrameRow
 from .propagate import (
     CompiledTle,
-    datetime_to_jday,
-    gmst_rad,
-    propagate_frame,
-    station_elevation_deg,
-    teme_to_ecef,
+    StationGeometry,
+    make_station_geometry,
+    propagate_to_ecef,
+    station_elevation_from_geometry,
 )
 
+MIN_ELEVATION_OK_DEG = -2.0
 MIN_BAD_ROWS_FOR_CLOCK_FIX = 5
 SAMPLE_LIMIT = 100
 MIN_HIT_RATE = 0.70
@@ -35,17 +35,22 @@ def detect_station_clock_shifts(
     bad_frames_by_observer: Mapping[str, Sequence[FrameRow]],
     station_coords_by_observer: Mapping[str, tuple[float, float]],
     tles: list[CompiledTle],
-    min_elev_deg: float = -2.0,
+    min_elev_deg: float = MIN_ELEVATION_OK_DEG,
+    station_geoms_by_observer: Mapping[str, StationGeometry] | None = None,
+    epoch_timestamps: Sequence[float] | None = None,
 ) -> dict[str, int]:
     """Detect unambiguous whole-hour clock offsets for stations with bad frames."""
+    epochs = epoch_timestamps if epoch_timestamps is not None else [t.epoch_ts for t in tles]
     shifts: dict[str, int] = {}
     for observer, bad_frames in bad_frames_by_observer.items():
         if len(bad_frames) < MIN_BAD_ROWS_FOR_CLOCK_FIX:
             continue
-        coords = station_coords_by_observer.get(observer)
-        if coords is None:
-            continue
-        lat_deg, lon_deg = coords
+        geom = station_geoms_by_observer.get(observer) if station_geoms_by_observer is not None else None
+        if geom is None:
+            coords = station_coords_by_observer.get(observer)
+            if coords is None:
+                continue
+            geom = make_station_geometry(coords[0], coords[1])
 
         if len(bad_frames) <= SAMPLE_LIMIT:
             sample = bad_frames
@@ -61,12 +66,11 @@ def detect_station_clock_shifts(
             hits = 0
             for frame in sample:
                 shifted_dt = frame.dt_utc + delta
-                r_teme, _ = propagate_frame(shifted_dt, tles)
-                jd, fr = datetime_to_jday(shifted_dt)
-                gmst = gmst_rad(jd, fr)
-                r_ecef = teme_to_ecef(r_teme, gmst)
-                elev = station_elevation_deg(r_ecef, lat_deg, lon_deg)
-                if elev >= min_elev_deg:
+                try:
+                    _r_teme, _age, _jd, _fr, r_ecef = propagate_to_ecef(shifted_dt, tles, epochs)
+                except ValueError:
+                    continue
+                if station_elevation_from_geometry(r_ecef, geom) >= min_elev_deg:
                     hits += 1
             hit_rate = hits / len(sample)
             candidates.append((hit_rate, shift_h))

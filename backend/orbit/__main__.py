@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .clock import detect_station_clock_shifts, format_shift_quality
+from .clock import MIN_ELEVATION_OK_DEG, detect_station_clock_shifts, format_shift_quality
 from .io import (
+    FrameRow,
     OrbitContextRow,
     read_frames,
     read_tle_history,
@@ -19,29 +21,28 @@ from .locator import parse_observer_locator
 from .magnetic import compute_mag_expected_nt
 from .propagate import (
     CompiledTle,
+    StationGeometry,
     classify_illumination,
     compile_tles,
-    datetime_to_jday,
     ecef_to_geodetic_wgs84,
-    gmst_rad,
-    propagate_frame,
-    station_elevation_deg,
+    make_station_geometry,
+    propagate_to_ecef,
+    station_elevation_from_geometry,
     sun_position_eci_km,
-    teme_to_ecef,
 )
 
-MIN_ELEVATION_OK_DEG = -2.0
 
-
-def _propagate_to_ecef(
-    dt_utc: datetime, compiled_tles: list[CompiledTle]
-) -> tuple[tuple[float, float, float], float, float, float, tuple[float, float, float]]:
-    """Propagate to ``dt_utc`` and return ``(r_teme, tle_age_days, jd, fr, r_ecef)``."""
-    r_teme, tle_age_days = propagate_frame(dt_utc, compiled_tles)
-    jd, fr = datetime_to_jday(dt_utc)
-    gmst = gmst_rad(jd, fr)
-    r_ecef = teme_to_ecef(r_teme, gmst)
-    return r_teme, tle_age_days, jd, fr, r_ecef
+@dataclass(slots=True)
+class _FrameEval:
+    frame_utc: str
+    dt_utc: datetime
+    lat_deg: float
+    lon_deg: float
+    alt_km: float
+    illum: str
+    elev_deg: float | None
+    tle_age_days: float
+    quality: str
 
 
 def _surface_and_illumination(
@@ -57,6 +58,122 @@ def _surface_and_illumination(
     return lat_deg, lon_deg, alt_km, illum
 
 
+def _evaluate_frames_initial(
+    frames: list[FrameRow],
+    compiled_tles: list[CompiledTle],
+    epoch_timestamps: list[float],
+) -> tuple[
+    list[_FrameEval],
+    dict[str, list[int]],
+    dict[str, tuple[float, float]],
+    dict[str, StationGeometry],
+]:
+    evals: list[_FrameEval] = []
+    bad_indices_by_observer: dict[str, list[int]] = defaultdict(list)
+    station_coords_by_observer: dict[str, tuple[float, float]] = {}
+    station_geoms_cache: dict[str, StationGeometry | None] = {}
+    station_geoms_by_observer: dict[str, StationGeometry] = {}
+
+    for idx, frame in enumerate(frames):
+        r_teme, tle_age_days, jd, fr, r_ecef = propagate_to_ecef(
+            frame.dt_utc, compiled_tles, epoch_timestamps
+        )
+        lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
+            r_teme, r_ecef, jd, fr
+        )
+
+        if frame.observer not in station_geoms_cache:
+            coords = parse_observer_locator(frame.observer)
+            if coords is None:
+                station_geoms_cache[frame.observer] = None
+            else:
+                station_coords_by_observer[frame.observer] = coords
+                geom = make_station_geometry(coords[0], coords[1])
+                station_geoms_cache[frame.observer] = geom
+                station_geoms_by_observer[frame.observer] = geom
+
+        geom = station_geoms_cache[frame.observer]
+        if geom is None:
+            elev_deg: float | None = None
+            quality = "unchecked"
+        else:
+            elev_deg = station_elevation_from_geometry(r_ecef, geom)
+            if elev_deg >= MIN_ELEVATION_OK_DEG:
+                quality = "ok"
+            else:
+                quality = "bad"
+                bad_indices_by_observer[frame.observer].append(idx)
+
+        evals.append(
+            _FrameEval(
+                frame_utc=frame.export_utc,
+                dt_utc=frame.dt_utc,
+                lat_deg=lat_deg,
+                lon_deg=lon_deg,
+                alt_km=alt_km,
+                illum=illum,
+                elev_deg=elev_deg,
+                tle_age_days=tle_age_days,
+                quality=quality,
+            )
+        )
+
+    return evals, bad_indices_by_observer, station_coords_by_observer, station_geoms_by_observer
+
+
+def _apply_clock_corrections(
+    frames: list[FrameRow],
+    evals: list[_FrameEval],
+    bad_indices_by_observer: dict[str, list[int]],
+    station_coords_by_observer: dict[str, tuple[float, float]],
+    station_geoms_by_observer: dict[str, StationGeometry],
+    compiled_tles: list[CompiledTle],
+    epoch_timestamps: list[float],
+) -> None:
+    bad_frames_by_observer = {
+        observer: [frames[idx] for idx in indices]
+        for observer, indices in bad_indices_by_observer.items()
+    }
+    clock_shifts = detect_station_clock_shifts(
+        bad_frames_by_observer,
+        station_coords_by_observer,
+        compiled_tles,
+        min_elev_deg=MIN_ELEVATION_OK_DEG,
+        station_geoms_by_observer=station_geoms_by_observer,
+        epoch_timestamps=epoch_timestamps,
+    )
+
+    for observer, shift_h in clock_shifts.items():
+        geom = station_geoms_by_observer[observer]
+        fixed_label = format_shift_quality(shift_h)
+        shift_delta = timedelta(hours=shift_h)
+        for idx in bad_indices_by_observer[observer]:
+            corrected_dt = frames[idx].dt_utc + shift_delta
+            try:
+                r_teme, tle_age_days, jd, fr, r_ecef = propagate_to_ecef(
+                    corrected_dt, compiled_tles, epoch_timestamps
+                )
+            except ValueError:
+                continue
+            elev_deg = station_elevation_from_geometry(r_ecef, geom)
+            if elev_deg < MIN_ELEVATION_OK_DEG:
+                continue
+
+            lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
+                r_teme, r_ecef, jd, fr
+            )
+            ev = evals[idx]
+            ev.frame_utc = corrected_dt.strftime("%Y-%m-%d %H:%M:%S")
+            ev.dt_utc = corrected_dt
+            ev.lat_deg = lat_deg
+            ev.lon_deg = lon_deg
+            ev.alt_km = alt_km
+            ev.illum = illum
+            ev.elev_deg = elev_deg
+            ev.tle_age_days = tle_age_days
+            ev.quality = fixed_label
+
+
 def run_orbit(norad: int, data_dir: Path | None = None) -> Path:
     """Compute ``orbit_context.csv`` for ``norad`` and return the written path."""
     if isinstance(norad, bool) or not isinstance(norad, int) or norad <= 0:
@@ -67,119 +184,48 @@ def run_orbit(norad: int, data_dir: Path | None = None) -> Path:
     frames = read_frames(sat_dir / "frames.csv")
     tle_records = read_tle_history(sat_dir / "tle_history.json")
     compiled_tles = compile_tles(tle_records)
-
-    frame_utcs: list[str] = [frame.export_utc for frame in frames]
-    dates_utc: list[datetime] = [frame.dt_utc for frame in frames]
-    lats_deg: list[float] = []
-    lons_deg: list[float] = []
-    alts_km: list[float] = []
-    illums: list[str] = []
-    elevations: list[float | None] = []
-    tle_ages_days: list[float] = []
-    qualities: list[str] = []
-
-    bad_indices_by_observer: dict[str, list[int]] = defaultdict(list)
-    station_coords_by_observer: dict[str, tuple[float, float]] = {}
+    epoch_timestamps = [tle.epoch_ts for tle in compiled_tles]
 
     # Pass 1: evaluate every frame at its delivered export_utc timestamp.
-    for idx, frame in enumerate(frames):
-        r_teme, tle_age_days, jd, fr, r_ecef = _propagate_to_ecef(
-            frame.dt_utc, compiled_tles
-        )
-        lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
-            r_teme, r_ecef, jd, fr
-        )
-
-        station_coords = parse_observer_locator(frame.observer)
-        if station_coords is None:
-            elev_deg: float | None = None
-            quality = "unchecked"
-        else:
-            elev_deg = station_elevation_deg(r_ecef, station_coords[0], station_coords[1])
-            if elev_deg >= MIN_ELEVATION_OK_DEG:
-                quality = "ok"
-            else:
-                quality = "bad"
-                bad_indices_by_observer[frame.observer].append(idx)
-                station_coords_by_observer[frame.observer] = station_coords
-
-        lats_deg.append(lat_deg)
-        lons_deg.append(lon_deg)
-        alts_km.append(alt_km)
-        illums.append(illum)
-        elevations.append(elev_deg)
-        tle_ages_days.append(tle_age_days)
-        qualities.append(quality)
-
-    # Pass 2: detect whole-hour station clock offsets and re-evaluate only bad rows.
-    bad_frames_by_observer = {
-        observer: [frames[idx] for idx in indices]
-        for observer, indices in bad_indices_by_observer.items()
-    }
-    clock_shifts = detect_station_clock_shifts(
-        bad_frames_by_observer,
-        station_coords_by_observer,
-        compiled_tles,
-        min_elev_deg=MIN_ELEVATION_OK_DEG,
+    evals, bad_indices_by_observer, station_coords_by_observer, station_geoms_by_observer = (
+        _evaluate_frames_initial(frames, compiled_tles, epoch_timestamps)
     )
 
-    for observer, shift_h in clock_shifts.items():
-        lat_sta, lon_sta = station_coords_by_observer[observer]
-        fixed_label = format_shift_quality(shift_h)
-        shift_delta = timedelta(hours=shift_h)
-        for idx in bad_indices_by_observer[observer]:
-            corrected_dt = frames[idx].dt_utc + shift_delta
-            r_teme, tle_age_days, jd, fr, r_ecef = _propagate_to_ecef(
-                corrected_dt, compiled_tles
-            )
-            elev_deg = station_elevation_deg(r_ecef, lat_sta, lon_sta)
-            if elev_deg < MIN_ELEVATION_OK_DEG:
-                continue
-
-            lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
-                r_teme, r_ecef, jd, fr
-            )
-            frame_utcs[idx] = corrected_dt.strftime("%Y-%m-%d %H:%M:%S")
-            dates_utc[idx] = corrected_dt
-            lats_deg[idx] = lat_deg
-            lons_deg[idx] = lon_deg
-            alts_km[idx] = alt_km
-            illums[idx] = illum
-            elevations[idx] = elev_deg
-            tle_ages_days[idx] = tle_age_days
-            qualities[idx] = fixed_label
+    # Pass 2: detect whole-hour station clock offsets and re-evaluate only bad rows.
+    _apply_clock_corrections(
+        frames,
+        evals,
+        bad_indices_by_observer,
+        station_coords_by_observer,
+        station_geoms_by_observer,
+        compiled_tles,
+        epoch_timestamps,
+    )
 
     # Pass 3: compute IGRF magnetic field after clock corrections are finalized.
-    mag_values = compute_mag_expected_nt(lats_deg, lons_deg, alts_km, dates_utc)
+    mag_values = compute_mag_expected_nt(
+        [ev.lat_deg for ev in evals],
+        [ev.lon_deg for ev in evals],
+        [ev.alt_km for ev in evals],
+        [ev.dt_utc for ev in evals],
+    )
 
     output_rows = [
         OrbitContextRow(
             row=frame.row,
             export_utc=frame.export_utc,
             observer=frame.observer,
-            frame_utc=frame_utc,
-            rx_illum=illum,
-            rx_lat=lat_deg,
-            rx_lon=lon_deg,
-            rx_alt_km=alt_km,
+            frame_utc=ev.frame_utc,
+            rx_illum=ev.illum,
+            rx_lat=ev.lat_deg,
+            rx_lon=ev.lon_deg,
+            rx_alt_km=ev.alt_km,
             mag_expected_nt=mag_nt,
-            station_elev_deg=elev_deg,
-            tle_age_days=tle_age_days,
-            time_quality=quality,
+            station_elev_deg=ev.elev_deg,
+            tle_age_days=ev.tle_age_days,
+            time_quality=ev.quality,
         )
-        for frame, frame_utc, illum, lat_deg, lon_deg, alt_km, mag_nt, elev_deg, tle_age_days, quality in zip(
-            frames,
-            frame_utcs,
-            illums,
-            lats_deg,
-            lons_deg,
-            alts_km,
-            mag_values,
-            elevations,
-            tle_ages_days,
-            qualities,
-            strict=True,
-        )
+        for frame, ev, mag_nt in zip(frames, evals, mag_values, strict=True)
     ]
 
     out_path = sat_dir / "orbit_context.csv"

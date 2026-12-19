@@ -73,65 +73,85 @@ def resolve_data_dir() -> Path:
     return Path("data")
 
 
+def _parse_fixed_utc(ts: object, separator: str, suffix: str, label: str) -> datetime:
+    expected_len = 19 + len(suffix)
+    if (
+        not isinstance(ts, str)
+        or len(ts) != expected_len
+        or (suffix and not ts.endswith(suffix))
+        or ts[4] != "-"
+        or ts[7] != "-"
+        or ts[10] != separator
+        or ts[13] != ":"
+        or ts[16] != ":"
+    ):
+        raise ValueError(f"Invalid {label}: {ts!r}")
+    core = ts[:19]
+    if not (
+        core[0:4].isascii()
+        and core[0:4].isdigit()
+        and core[5:7].isascii()
+        and core[5:7].isdigit()
+        and core[8:10].isascii()
+        and core[8:10].isdigit()
+        and core[11:13].isascii()
+        and core[11:13].isdigit()
+        and core[14:16].isascii()
+        and core[14:16].isdigit()
+        and core[17:19].isascii()
+        and core[17:19].isdigit()
+    ):
+        raise ValueError(f"Invalid {label}: {ts!r}")
+    try:
+        return datetime(
+            int(core[0:4]),
+            int(core[5:7]),
+            int(core[8:10]),
+            int(core[11:13]),
+            int(core[14:16]),
+            int(core[17:19]),
+            tzinfo=timezone.utc,
+        )
+    except ValueError as exc:
+        raise ValueError(f"Invalid {label}: {ts!r}") from exc
+
+
 def _parse_csv_utc(ts: str) -> datetime:
     """Parse strict ``YYYY-MM-DD HH:MM:SS`` UTC timestamp."""
-    if len(ts) != 19:
-        raise ValueError(f"Invalid UTC timestamp (expected YYYY-MM-DD HH:MM:SS): {ts!r}")
-    try:
-        dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid UTC timestamp (expected YYYY-MM-DD HH:MM:SS): {ts!r}"
-        ) from exc
-    if dt.strftime("%Y-%m-%d %H:%M:%S") != ts:
-        raise ValueError(f"Invalid UTC timestamp (expected YYYY-MM-DD HH:MM:SS): {ts!r}")
-    return dt
+    return _parse_fixed_utc(ts, " ", "", "UTC timestamp (expected YYYY-MM-DD HH:MM:SS)")
 
 
-def _parse_json_utc(ts: str) -> datetime:
+def _parse_json_utc(ts: object) -> datetime:
     """Parse strict ``YYYY-MM-DDTHH:MM:SSZ`` UTC timestamp."""
-    if not isinstance(ts, str) or len(ts) != 20 or not ts.endswith("Z"):
-        raise ValueError(
-            f"Invalid JSON UTC timestamp (expected YYYY-MM-DDTHH:MM:SSZ): {ts!r}"
-        )
-    try:
-        dt = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid JSON UTC timestamp (expected YYYY-MM-DDTHH:MM:SSZ): {ts!r}"
-        ) from exc
-    if dt.strftime("%Y-%m-%dT%H:%M:%SZ") != ts:
-        raise ValueError(
-            f"Invalid JSON UTC timestamp (expected YYYY-MM-DDTHH:MM:SSZ): {ts!r}"
-        )
-    return dt
+    return _parse_fixed_utc(ts, "T", "Z", "JSON UTC timestamp (expected YYYY-MM-DDTHH:MM:SSZ)")
 
 
 def read_frames(path: Path) -> list[FrameRow]:
     """Read pipe-separated ``frames.csv`` without header."""
     if not path.is_file():
         raise ValueError(f"Frames file not found: {path}")
-    text = path.read_text(encoding="utf-8")
     rows: list[FrameRow] = []
-    for raw_line in text.splitlines():
-        if not raw_line.strip():
-            continue
-        parts = raw_line.split("|")
-        if len(parts) != 4:
-            raise ValueError(
-                f"Invalid frames.csv row {len(rows)}: expected 4 pipe-separated parts, got {len(parts)}"
+    with path.open("r", encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.rstrip("\r\n")
+            if not line.strip():
+                continue
+            parts = line.split("|")
+            if len(parts) != 4:
+                raise ValueError(
+                    f"Invalid frames.csv row {len(rows)}: expected 4 pipe-separated parts, got {len(parts)}"
+                )
+            export_utc = parts[0]
+            dt_utc = _parse_csv_utc(export_utc)
+            observer = parts[3]
+            rows.append(
+                FrameRow(
+                    row=len(rows),
+                    export_utc=export_utc,
+                    dt_utc=dt_utc,
+                    observer=observer,
+                )
             )
-        export_utc = parts[0]
-        dt_utc = _parse_csv_utc(export_utc)
-        observer = parts[3]
-        rows.append(
-            FrameRow(
-                row=len(rows),
-                export_utc=export_utc,
-                dt_utc=dt_utc,
-                observer=observer,
-            )
-        )
     if not rows:
         raise ValueError(f"Frames file is empty: {path}")
     return rows
@@ -194,7 +214,7 @@ def write_orbit_context(path: Path, rows: list[OrbitContextRow]) -> None:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
-            newline="\n",
+            newline="",
             dir=path.parent,
             prefix=".orbit_context_",
             suffix=".tmp",
