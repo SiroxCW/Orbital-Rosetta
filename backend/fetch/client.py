@@ -1,8 +1,11 @@
 """HTTP with a disk cache. A URL that is already cached is not requested again."""
 
 import base64
+import gzip
 import hashlib
+import http.client
 import json
+import math
 import re
 import urllib.error
 import urllib.parse
@@ -16,6 +19,11 @@ from backend.fetch.errors import FetchFailed
 from backend.fetch.files import json_bytes, write_bytes
 
 USER_AGENT = "OrbitalRosetta/0.1 (hackathon; SatNOGS CC BY-SA)"
+REQUEST_TIMEOUT_S = 90
+INITIAL_BACKOFF_S = 2.0
+MAX_BACKOFF_S = 60.0
+SERVER_ERROR_RETRY_DELAY_S = 2.0
+_RETRYABLE_SERVER_STATUSES = {500, 502, 503, 504}
 _NEXT = re.compile(r"<([^>]+)>\s*;\s*rel=\"?next\"?")
 
 
@@ -35,32 +43,64 @@ class Cache:
         return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
     def load(self, url: str) -> Response | None:
-        meta_path = self.folder / f"{self._key(url)}.meta.json"
-        body_path = self.folder / f"{self._key(url)}.body"
+        key = self._key(url)
+        meta_path = self.folder / f"{key}.meta.json"
+        body_path = self.folder / f"{key}.body"
         if not meta_path.is_file() or not body_path.is_file():
             return None
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("url") != url:
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict) or meta.get("url") != url:
+                return None
+            return Response(status=meta["status"], headers=meta["headers"], body=body_path.read_bytes(), url=url)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             return None
-        return Response(status=meta["status"], headers=meta["headers"], body=body_path.read_bytes(), url=url)
 
     def store(self, url: str, response: Response) -> None:
         # Request headers are not stored. The token never lands in the cache.
         kept = {name: response.headers[name] for name in response.headers if name.lower() in {"link", "content-type"}}
         key = self._key(url)
-        write_bytes(self.folder / f"{key}.meta.json", json_bytes({"url": url, "status": response.status, "headers": kept}))
+        # Write body before meta so an interrupted update never exposes new meta over an old body.
         write_bytes(self.folder / f"{key}.body", response.body)
+        write_bytes(self.folder / f"{key}.meta.json", json_bytes({"url": url, "status": response.status, "headers": kept}))
+
+
+def _header(headers: dict[str, str], name: str) -> str:
+    target = name.lower()
+    for key, value in headers.items():
+        if key.lower() == target:
+            return value
+    return ""
+
+
+def _decode_body(body: bytes, headers: dict[str, str]) -> bytes:
+    encoding = _header(headers, "content-encoding").lower()
+    if "gzip" in encoding and body:
+        try:
+            return gzip.decompress(body)
+        except OSError:
+            return body
+    return body
 
 
 def urllib_transport(url: str, headers: dict[str, str]) -> Response:
-    request = urllib.request.Request(url, headers={**headers, "User-Agent": USER_AGENT})
+    request_headers = {**headers, "User-Agent": USER_AGENT}
+    if not _header(request_headers, "accept-encoding"):
+        request_headers["Accept-Encoding"] = "gzip"
+    request = urllib.request.Request(url, headers=request_headers)
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            return Response(response.status, _header_map(response.headers), response.read(), response.geturl())
+        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+            resp_headers = _header_map(response.headers)
+            body = _decode_body(response.read(), resp_headers)
+            return Response(response.status, resp_headers, body, response.geturl())
     except urllib.error.HTTPError as error:
-        return Response(error.code, _header_map(error.headers), error.read(), url)
-    except urllib.error.URLError as error:
-        raise FetchFailed(f"request failed for {url}: {error.reason}") from error
+        with error:
+            resp_headers = _header_map(error.headers)
+            body = _decode_body(error.read(), resp_headers)
+        return Response(error.code, resp_headers, body, url)
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise FetchFailed(f"request failed for {url}: {reason}") from error
 
 
 def _header_map(headers: object) -> dict[str, str]:
@@ -71,6 +111,17 @@ def _header_map(headers: object) -> dict[str, str]:
             continue
         result[str(key)] = str(headers[key])
     return result
+
+
+def _parse_retry_after(headers: dict[str, str], default: float) -> float:
+    raw = _header(headers, "retry-after").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value >= 0 else default
 
 
 def fetch_url(
@@ -84,23 +135,21 @@ def fetch_url(
     cached = cache.load(url)
     if cached is not None:
         return cached
-    delay = 2.0
+    delay = INITIAL_BACKOFF_S
     last_status = 0
     for attempt in range(attempts):
         response = transport(url, headers)
         if response.status == 429 and attempt + 1 < attempts:
-            retry_after = response.headers.get("Retry-After", "")
-            wait = float(retry_after) if retry_after.isdigit() else delay
-            sleep(wait)
-            delay = min(delay * 2, 60.0)
+            sleep(_parse_retry_after(response.headers, delay))
+            delay = min(delay * 2, MAX_BACKOFF_S)
             last_status = 429
             continue
         last_status = response.status
         if response.status != 200:
-            raise FetchFailed(f"HTTP {response.status} for {url}")
+            raise FetchFailed(f"HTTP {response.status} for {url}", status=response.status)
         cache.store(url, response)
         return response
-    raise FetchFailed(f"HTTP {last_status} for {url}")
+    raise FetchFailed(f"HTTP {last_status} for {url}", status=last_status)
 
 
 def read_json(response: Response) -> object:
@@ -112,11 +161,7 @@ def read_json(response: Response) -> object:
 
 def next_url(response: Response, body: object) -> str | None:
     """The next page, from a Link header or from a `next` string in the body."""
-    link = ""
-    for name, value in response.headers.items():
-        if name.lower() == "link":
-            link = value
-            break
+    link = _header(response.headers, "link")
     match = _NEXT.search(link)
     if match:
         return urllib.parse.urljoin(response.url, match.group(1))
@@ -205,9 +250,6 @@ def collect_pages(
     seen: set[str] = set()
     broken: set[str] = set()
     while url is not None:
-        if url in broken:
-            url = _step_past(pages, start, seen)
-            continue
         if url in seen:
             raise FetchFailed(f"pagination repeated {url}")
         seen.add(url)
@@ -218,8 +260,7 @@ def collect_pages(
                 skipped.append(url)
             jumped = url_before_failing_cursor(url)
             if jumped is None or jumped in seen:
-                assert failure is not None
-                raise failure
+                raise failure or FetchFailed(f"failed to load {url}")
             url = jumped
             continue
         body = read_json(response)
@@ -253,8 +294,8 @@ def _load_page(
             return fetch_url(transport, cache, url, headers, sleep), None
         except FetchFailed as error:
             failure = error
-            if not any(code in str(error) for code in ("HTTP 500", "HTTP 502", "HTTP 503")):
+            if error.status not in _RETRYABLE_SERVER_STATUSES:
                 raise
             if attempt == 0:
-                sleep(2)
+                sleep(SERVER_ERROR_RETRY_DELAY_S)
     return None, failure

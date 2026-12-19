@@ -96,7 +96,7 @@ def _frame_lines(
     cache: Cache,
     headers: dict[str, str],
     sleep: Callable[[float], None],
-) -> tuple[list[str], str]:
+) -> tuple[list[str], str, int]:
     frames_path = folder / "frames.csv"
     export_path = folder / "export.csv"
     meta_path = folder / "meta.json"
@@ -126,8 +126,10 @@ def _existing_source(meta_path: Path) -> str | None:
     return source if source in {"api", "export"} else None
 
 
-def _message_times(lines: list[str]) -> list[datetime]:
-    return [datetime.strptime(line.split("|", 1)[0], "%Y-%m-%d %H:%M:%S") for line in lines]
+def _message_time_bounds(lines: list[str]) -> tuple[datetime, datetime]:
+    first_text = min(line[:19] for line in lines)
+    last_text = max(line[:19] for line in lines)
+    return datetime.fromisoformat(first_text), datetime.fromisoformat(last_text)
 
 
 def _network_records(
@@ -159,8 +161,7 @@ def _history(
     checker_records, skipped = records_from_satchecker(read_json(satchecker))
     network_records: list[dict[str, str]] = []
     if lines:
-        times = _message_times(lines)
-        first_message = min(times)
+        first_message, last_message = _message_time_bounds(lines)
         if checker_records:
             first_epoch = datetime.strptime(min(record["epoch_utc"] for record in checker_records), "%Y-%m-%dT%H:%M:%SZ")
             # Only the period SatChecker does not cover. For 61784 that is November 2024.
@@ -169,7 +170,7 @@ def _history(
                 network_records.extend(found)
                 skipped.extend(notes)
         else:
-            found, notes = _network_records(norad, first_message, max(times), transport, cache, sleep)
+            found, notes = _network_records(norad, first_message, last_message, transport, cache, sleep)
             network_records.extend(found)
             skipped.extend(notes)
     merged = merge_records([checker_records, network_records])
@@ -179,16 +180,32 @@ def _history(
 
 
 def _meta(norad: int, name: str, lines: list[str], source: str, fetched_at: datetime) -> dict:
-    times = [line.split("|", 1)[0] for line in lines]
+    if lines:
+        first_dt, last_dt = _message_time_bounds(lines)
+        first_utc = json_time(first_dt)
+        last_utc = json_time(last_dt)
+    else:
+        first_utc = None
+        last_utc = None
     return {
         "norad": norad,
         "name": name,
         "message_count": len(lines),
-        "first_message_utc": json_time(datetime.strptime(min(times), "%Y-%m-%d %H:%M:%S")) if times else None,
-        "last_message_utc": json_time(datetime.strptime(max(times), "%Y-%m-%d %H:%M:%S")) if times else None,
+        "first_message_utc": first_utc,
+        "last_message_utc": last_utc,
         "fetched_at_utc": json_time(fetched_at),
         "source": source,
     }
+
+
+def _read_json_dict(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _publish(folder: Path, lines: list[str], history: list[dict], meta: dict) -> None:
@@ -199,17 +216,20 @@ def _publish(folder: Path, lines: list[str], history: list[dict], meta: dict) ->
     history_bytes = json_bytes(history)
     same_frames = frames_path.is_file() and frames_path.read_bytes() == frames_bytes
     same_history = history_path.is_file() and history_path.read_bytes() == history_bytes
-    if same_frames and same_history and meta_path.is_file():
-        current = json.loads(meta_path.read_text(encoding="utf-8"))
-        kept = dict(current)
-        kept["fetched_at_utc"] = meta["fetched_at_utc"]
-        if kept == meta:
-            return
-        meta = dict(meta)
-        meta["fetched_at_utc"] = current["fetched_at_utc"]
-    # History and frames land together. A failure on the way leaves the previous files.
-    write_bytes(frames_path, frames_bytes)
-    write_bytes(history_path, history_bytes)
+    if same_frames and same_history:
+        current = _read_json_dict(meta_path)
+        if current is not None and "fetched_at_utc" in current:
+            kept = dict(current)
+            kept["fetched_at_utc"] = meta["fetched_at_utc"]
+            if kept == meta:
+                return
+            meta = dict(meta)
+            meta["fetched_at_utc"] = current["fetched_at_utc"]
+    # Write only files that changed, keeping meta.json last.
+    if not same_frames:
+        write_bytes(frames_path, frames_bytes)
+    if not same_history:
+        write_bytes(history_path, history_bytes)
     write_bytes(meta_path, json_bytes(meta))
 
 
@@ -255,7 +275,9 @@ def run_shortlist(
         numbers = json.loads((repo / "satellites.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise FetchFailed("satellites.json cannot be read") from error
-    if not isinstance(numbers, list) or not all(isinstance(number, int) and number > 0 for number in numbers):
+    if not isinstance(numbers, list) or not all(
+        isinstance(number, int) and not isinstance(number, bool) and number > 0 for number in numbers
+    ):
         raise FetchFailed("satellites.json is not a list of satellite numbers")
     headers = _db_headers(token)
     shared = Cache(base / "cache")
@@ -265,18 +287,31 @@ def run_shortlist(
         listing.extend(items_of(page, "the SatNOGS DB orbit list"))
     if listing and not any(isinstance(item, dict) and ("tle1" in item or "norad_cat_id" in item) for item in listing):
         raise FetchFailed("SatNOGS DB orbit list has neither tle1 nor norad_cat_id")
+    by_norad: dict[int, list[dict]] = {}
+    for item in listing:
+        if not isinstance(item, dict):
+            continue
+        listed = item.get("norad_cat_id")
+        if isinstance(listed, int) and not isinstance(listed, bool):
+            key = listed
+        else:
+            line1 = item.get("tle1")
+            if isinstance(line1, str) and len(line1) >= 7 and line1[2:7].isascii() and line1[2:7].isdigit():
+                key = int(line1[2:7])
+            else:
+                continue
+        by_norad.setdefault(key, []).append(item)
     satellites = []
     for norad in numbers:
         cache = Cache(base / str(norad) / "cache")
         name = _name(norad, transport, cache, headers, sleep)
-        records, _skipped = records_from_db(listing, norad)
+        records, _skipped = records_from_db(by_norad.get(norad, []), norad)
         satellites.append({"norad": norad, "name": name, "tle": newest_for_shortlist(records)})
     payload = {"fetched_at_utc": json_time(moment), "satellites": satellites}
     path = base / "shortlist.json"
     new_bytes = json_bytes(payload)
-    if path.is_file():
-        current = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(current, dict) and {**payload, "fetched_at_utc": current.get("fetched_at_utc")} == current:
-            return f"shortlist: {len(satellites)} satellites, unchanged. {CREDIT}"
+    current = _read_json_dict(path)
+    if current is not None and {**payload, "fetched_at_utc": current.get("fetched_at_utc")} == current:
+        return f"shortlist: {len(satellites)} satellites, unchanged. {CREDIT}"
     write_bytes(path, new_bytes)
     return f"shortlist: {len(satellites)} satellites. {CREDIT}"

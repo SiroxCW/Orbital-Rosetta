@@ -403,3 +403,71 @@ def test_usage_and_token_loading(tmp_path: Path) -> None:
         assert "no satnogs token" in str(error)
     else:
         raise AssertionError("blank token was accepted")
+
+
+def test_lowercase_retry_after_and_timeout_error_handling(tmp_path: Path, monkeypatch) -> None:
+    from backend.fetch.client import fetch_url, urllib_transport
+
+    waits: list[float] = []
+    calls = 0
+
+    def flaky(_url: str, _headers: dict[str, str]):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return Response(429, {"retry-after": " 1.5 "}, b"", "https://example.invalid")
+        return Response(200, {}, b"{}", "https://example.invalid")
+
+    resp = fetch_url(flaky, Cache(tmp_path / "cache"), "https://example.invalid", {}, waits.append)
+    assert resp.status == 200
+    assert waits == [1.5]
+
+    def timeout_open(*_args, **_kwargs):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr("urllib.request.urlopen", timeout_open)
+    try:
+        urllib_transport("https://example.invalid", {})
+    except FetchFailed as error:
+        assert "timed out" in str(error)
+    else:
+        raise AssertionError("TimeoutError was not wrapped in FetchFailed")
+
+
+def test_corrupted_cache_meta_returns_miss(tmp_path: Path) -> None:
+    cache = Cache(tmp_path / "cache")
+    url = "https://example.invalid/data"
+    cache.store(url, Response(200, {}, b"hello", url))
+    meta_file = next((tmp_path / "cache").glob("*.meta.json"))
+    meta_file.write_text("{corrupt", encoding="utf-8")
+    assert cache.load(url) is None
+
+
+def test_epoch_rejects_out_of_range_day_and_observation_rejects_unicode_digits() -> None:
+    from backend.fetch.frames import observation_text
+    from backend.fetch.orbit import epoch_from_line1
+
+    assert epoch_from_line1("1 99999U 24001A   24000.50000000  .00000000  00000-0  00000-0 0  9990") is None
+    assert epoch_from_line1("1 99999U 24001A   24367.50000000  .00000000  00000-0  00000-0 0  9990") is None
+    try:
+        observation_text("²")
+    except FetchFailed:
+        pass
+    else:
+        raise AssertionError("non-ASCII digit was accepted")
+
+
+def test_shortlist_rejects_boolean_norad(tmp_path: Path) -> None:
+    (tmp_path / "satellites.json").write_text("[true]", encoding="utf-8")
+    try:
+        run_shortlist(
+            token=TOKEN,
+            transport=Fake({}),
+            sleep=lambda _seconds: None,
+            root=tmp_path,
+            folder_root=tmp_path,
+        )
+    except FetchFailed as error:
+        assert "not a list of satellite numbers" in str(error)
+    else:
+        raise AssertionError("boolean NORAD was accepted")
