@@ -42,23 +42,29 @@ def start_detached(module_and_arguments: list[str], settings: Settings, log: Pat
 class Runs:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._mutex = threading.Lock()
+        self._mutex = threading.RLock()
         # Runners this process started. A new runner needs a moment until it
         # holds its lock. Until then only this tells that it exists.
         self._started: dict[int, subprocess.Popen[bytes]] = {}
 
     def is_active(self, norad: int) -> bool:
-        process = self._started.get(norad)
-        if process is not None:
-            if process.poll() is None:
-                return True
-            self._started.pop(norad, None)
+        with self._mutex:
+            process = self._started.get(norad)
+            if process is not None:
+                if process.poll() is None:
+                    return True
+                self._started.pop(norad, None)
         return lock_is_held(self._settings.results_dir, norad)
 
     def died(self, norad: int) -> bool:
         """A run was started here and ended without removing its record: it
         was killed, or the machine went down."""
-        return record_path(self._settings.results_dir, norad).is_file() and not self.is_active(norad)
+        # Check activity before the record file: chain.py removes the record
+        # before releasing its lock, so checking in reverse can report a clean
+        # completion as a crash.
+        if self.is_active(norad):
+            return False
+        return record_path(self._settings.results_dir, norad).is_file()
 
     def start(self, norad: int, mode: str) -> Status | None:
         """Starts the chain for one satellite and gives the status it starts
@@ -76,6 +82,15 @@ class Runs:
             try:
                 self._started[norad] = start_detached(arguments, settings, log_path(settings.results_dir, str(norad)))
             except OSError as error:
+                record_path(settings.results_dir, norad).unlink(missing_ok=True)
+                failed = {
+                    **status,
+                    "state": "failed",
+                    "stage": None,
+                    "message": f"The run could not be started: {error}",
+                    "finished_at_utc": now_utc(),
+                }
+                write_status(settings.results_dir, failed)
                 raise ApiError(500, f"The run could not be started: {error}") from error
             return status
 

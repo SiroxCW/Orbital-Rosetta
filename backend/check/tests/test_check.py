@@ -261,3 +261,59 @@ def test_git_writes_unix_line_ends_on_every_system() -> None:
     if done.returncode != 0:
         pytest.skip("this folder is not a git checkout")
     assert done.stdout.splitlines() == [f"{file}: eol: lf" for file in files]
+
+
+def test_tle_epoch_rejects_nan_and_inf() -> None:
+    from backend.check.checks import tle_epoch
+
+    assert tle_epoch("1 99999U 24001A   24nan.000000  .00000000  00000-0  00000-0 0  9990") is None
+    assert tle_epoch("1 99999U 24001A   24inf.000000  .00000000  00000-0  00000-0 0  9990") is None
+    assert tle_epoch("1 99999U 24001A   249999999999  .00000000  00000-0  00000-0 0  9990") is None
+
+
+def test_status_rule_problems_handles_out_of_range_step() -> None:
+    from backend.check.checks import status_rule_problems
+
+    status = {
+        "norad": 99999,
+        "state": "running",
+        "stage": "pipeline",
+        "step": 99,
+        "step_name": "Unknown",
+        "message": "",
+        "started_at_utc": "2026-12-18T13:00:00Z",
+        "finished_at_utc": None,
+        "fields_found": 0,
+    }
+    problems = status_rule_problems(status, 99999)
+    assert any("step is 99" in problem for problem in problems)
+
+
+def test_check_satellite_only_filters_requested_files(copy: Path) -> None:
+    results = check_satellite(99999, copy / "data", copy / "results", only={"meta.json"})
+    assert [result.path.name for result in results] == ["meta.json"]
+    assert results[0].problems == []
+
+
+def test_command_honors_rosetta_satellites_file(tmp_path: Path) -> None:
+    satellites_file = tmp_path / "custom_satellites.json"
+    write(satellites_file, "[99999, 99998]")
+    shortlist_file = tmp_path / "shortlist.json"
+    shutil.copy(EXAMPLES / "data" / "shortlist.json", shortlist_file)
+    environment = {
+        **os.environ,
+        "ROSETTA_DATA_DIR": str(tmp_path),
+        "ROSETTA_RESULTS_DIR": str(tmp_path),
+        "ROSETTA_SATELLITES_FILE": str(satellites_file),
+    }
+    done = subprocess.run(
+        [sys.executable, "-m", "backend.check", "shortlist"],
+        cwd=REPO_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "ok      " in done.stdout
+    assert "custom_satellites.json" in done.stdout

@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -25,7 +26,7 @@ from typing import TextIO
 from filelock import FileLock, Timeout
 
 from backend.api.settings import REPO_ROOT, Settings
-from backend.api.status import make_status, now_utc, read_status, write_status
+from backend.api.status import Status, make_status, now_utc, read_status, write_status
 from backend.check.checks import FileResult, check_satellite, read_checked_json
 
 USAGE = "usage: python -m backend.api.chain <norad number> check|decode [<started_at_utc>]"
@@ -104,6 +105,11 @@ def run_lock(results_dir: Path, norad: int) -> FileLock:
 
 
 def lock_is_held(results_dir: Path, norad: int) -> bool:
+    lock_file = runs_dir(results_dir) / f"{norad}.lock"
+    # preserve_lock_file=True keeps the file alive for any held lock, so an
+    # absent file means nobody holds it and avoids creating .runs/ on reads.
+    if not lock_file.exists():
+        return False
     lock = run_lock(results_dir, norad)
     try:
         lock.acquire(timeout=0)
@@ -127,8 +133,8 @@ def first_stage(settings: Settings, norad: int) -> Stage:
     return PIPELINE
 
 
-def checked_files(chain: Chain) -> dict[str, FileResult]:
-    results = check_satellite(chain.norad, chain.settings.data_dir, chain.settings.results_dir)
+def checked_files(chain: Chain, only: set[str] | None = None) -> dict[str, FileResult]:
+    results = check_satellite(chain.norad, chain.settings.data_dir, chain.settings.results_dir, only=only)
     return {result.path.name: result for result in results}
 
 
@@ -137,9 +143,7 @@ def shown(chain: Chain, name: str) -> str:
     return f"{folder}/{chain.norad}/{name}"
 
 
-def first_problem(chain: Chain, names: tuple[str, ...]) -> str | None:
-    """Why the first of these files that is missing or broken cannot be used."""
-    checks = checked_files(chain)
+def _first_problem_in(chain: Chain, checks: dict[str, FileResult], names: tuple[str, ...]) -> str | None:
     for name in names:
         problems = checks[name].problems
         if problems is None:
@@ -147,6 +151,12 @@ def first_problem(chain: Chain, names: tuple[str, ...]) -> str | None:
         if problems:
             return f"{shown(chain, name)} breaks the contract: {problems[0]}"
     return None
+
+
+def first_problem(chain: Chain, names: tuple[str, ...]) -> str | None:
+    """Why the first of these files that is missing or broken cannot be used."""
+    checks = checked_files(chain, only=set(names))
+    return _first_problem_in(chain, checks, names)
 
 
 # --- status ------------------------------------------------------------------
@@ -160,7 +170,7 @@ def count_fields(settings: Settings, norad: int) -> int:
     return 0 if problems else len(fields["fields"])
 
 
-def running_status(settings: Settings, norad: int, stage: Stage, started_at_utc: str) -> dict[str, object]:
+def running_status(settings: Settings, norad: int, stage: Stage, started_at_utc: str) -> Status:
     return make_status(
         norad,
         "running",
@@ -235,26 +245,48 @@ def run_command(chain: Chain, stage: Stage) -> tuple[int, str]:
     if stage is PIPELINE and chain.mode == "check":
         arguments.append("check")
     note(chain, f"start: python {' '.join(arguments)}")
-    process = subprocess.Popen(
+    log_lock = threading.Lock()
+    last_line = ""
+
+    def forward(stream: TextIO, *, is_stderr: bool) -> None:
+        nonlocal last_line
+        for line in stream:
+            clean = hide_secrets(line, chain.secrets)
+            with log_lock:
+                chain.log.write(clean)
+                chain.log.flush()
+            if is_stderr and clean.strip():
+                last_line = clean.strip()
+
+    with subprocess.Popen(
         # The same Python that runs the web server, so no uv is needed here.
         [sys.executable, *arguments],
         cwd=REPO_ROOT,
         env=command_environment(chain.settings),
         stdin=subprocess.DEVNULL,
-        stdout=chain.log,
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         encoding="utf-8",
         errors="replace",
-    )
-    last_line = ""
-    assert process.stderr is not None
-    for line in process.stderr:
-        line = hide_secrets(line, chain.secrets)
-        chain.log.write(line)
-        chain.log.flush()
-        if line.strip():
-            last_line = line.strip()
-    exit_code = process.wait()
+    ) as process:
+        assert process.stdout is not None and process.stderr is not None
+        out_thread = threading.Thread(target=forward, args=(process.stdout,), kwargs={"is_stderr": False})
+        err_thread = threading.Thread(target=forward, args=(process.stderr,), kwargs={"is_stderr": True})
+        out_thread.start()
+        err_thread.start()
+        try:
+            exit_code = process.wait()
+        except KeyboardInterrupt:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+        finally:
+            out_thread.join()
+            err_thread.join()
     note(chain, f"exit code {exit_code}")
     reason = last_line[:MAX_REASON_LENGTH] or f"it ended with exit code {exit_code} and gave no reason"
     return exit_code, reason
@@ -302,19 +334,16 @@ def run_pipeline(chain: Chain) -> bool:
     return status["state"] != "failed"
 
 
-def needs_run(chain: Chain, stage: Stage) -> bool:
-    return first_problem(chain, stage.files) is not None
-
-
 def run_stages(chain: Chain) -> bool:
     """Starts whatever is still missing, then the pipeline (contracts/README.md, section 5)."""
+    initial_checks = checked_files(chain, only=set(DOWNLOAD.files) | set(ORBIT.files))
     downloaded = False
-    if needs_run(chain, DOWNLOAD):
+    if _first_problem_in(chain, initial_checks, DOWNLOAD.files) is not None:
         if not run_data_stage(chain, DOWNLOAD):
             return False
         downloaded = True
     # New messages need new orbit rows, also when the old file was valid.
-    if downloaded or needs_run(chain, ORBIT):
+    if downloaded or _first_problem_in(chain, initial_checks, ORBIT.files) is not None:
         if not run_data_stage(chain, ORBIT):
             return False
     return run_pipeline(chain)
@@ -348,7 +377,8 @@ def run_chain(
                 raise
             except Exception as error:
                 # The start page must not wait forever for a runner that broke.
-                write_failed(chain, f"The chain runner broke: {type(error).__name__}: {error}")
+                message = hide_secrets(f"The chain runner broke: {type(error).__name__}: {error}", chain.secrets)
+                write_failed(chain, message)
                 raise
     finally:
         # The record goes first. The other way round there would be a moment

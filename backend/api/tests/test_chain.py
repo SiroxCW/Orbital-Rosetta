@@ -424,3 +424,96 @@ def test_app_starts_when_the_shortlist_command_fails(settings: Settings, monkeyp
     with TestClient(create_app(settings)) as api:
         wait_until(lambda: calls(settings) == ["fetch shortlist [no status]"])
         assert api.get("/api/satellites").json()["satellites"][0]["name"] == "Example-Sat"
+
+
+def test_secret_on_stdout_and_runner_exception_are_redacted(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.api.chain import Chain, run_command
+
+    secret = "sk-stdout-secret-999"
+    log_file = log_path(settings.results_dir, str(NORAD))
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", encoding="utf-8") as log:
+        from backend.api.chain import PIPELINE
+
+        chain = Chain(settings, NORAD, "decode", STARTED, [secret], log)
+        monkeypatch.setattr(
+            "backend.api.chain.subprocess.Popen",
+            lambda *args, **kwargs: _FakePopen(stdout_lines=[f"leak {secret}\n"], stderr_lines=[f"err {secret}\n"]),
+        )
+        exit_code, reason = run_command(chain, PIPELINE)
+    assert exit_code == 1
+    assert secret not in reason
+    assert "[hidden]" in reason
+    assert secret not in log_file.read_text(encoding="utf-8")
+
+    def boom(_chain: object) -> bool:
+        raise RuntimeError(f"broke with {secret}")
+
+    monkeypatch.setattr("backend.api.chain.run_stages", boom)
+    with pytest.raises(RuntimeError):
+        run(settings, secrets=[secret])
+    status_message = status_on_disk(settings)["message"]
+    assert secret not in status_message
+    assert "[hidden]" in status_message
+
+
+class _FakePopen:
+    def __init__(self, stdout_lines: list[str], stderr_lines: list[str], exit_code: int = 1) -> None:
+        import io
+
+        self.stdout = io.StringIO("".join(stdout_lines))
+        self.stderr = io.StringIO("".join(stderr_lines))
+        self._exit_code = exit_code
+
+    def __enter__(self) -> "_FakePopen":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.stdout.close()
+        self.stderr.close()
+
+    def wait(self, timeout: float | None = None) -> int:
+        return self._exit_code
+
+    def terminate(self) -> None:
+        pass
+
+    def kill(self) -> None:
+        pass
+
+
+def test_lock_is_held_does_not_create_runs_dir(tmp_path: Path) -> None:
+    empty_results = tmp_path / "results"
+    assert not lock_is_held(empty_results, NORAD)
+    assert not (empty_results / ".runs").exists()
+
+
+def test_runs_start_cleans_up_on_oserror(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.api.errors import ApiError
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise OSError("cannot spawn")
+
+    monkeypatch.setattr("backend.api.runs.start_detached", refuse)
+    runs = Runs(settings)
+    with pytest.raises(ApiError) as exc_info:
+        runs.start(NORAD, "decode")
+    assert exc_info.value.status_code == 500
+    assert not record_path(settings.results_dir, NORAD).exists()
+    assert status_on_disk(settings)["state"] == "failed"
+
+
+def test_runs_died_checks_active_before_record(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = Runs(settings)
+    record = record_path(settings.results_dir, NORAD)
+    write(record, "{}")
+
+    def active_and_remove(norad: int) -> bool:
+        # Simulates chain.py removing the record right before releasing the lock.
+        record.unlink(missing_ok=True)
+        return True
+
+    monkeypatch.setattr(runs, "is_active", active_and_remove)
+    assert runs.died(NORAD) is False

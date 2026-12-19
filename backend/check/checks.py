@@ -10,6 +10,7 @@ import io
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -71,6 +72,7 @@ ORBIT_NUMBER_LIMITS: dict[str, tuple[float | None, float | None]] = {
 MAX_RECORD_AFTER_FRAME = timedelta(minutes=10)
 
 CSV_TIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
+JSON_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 HEX = re.compile(r"([0-9A-Fa-f]{2})*")
 DIGITS = re.compile(r"\d*")
 NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
@@ -106,14 +108,16 @@ def csv_time(text: str) -> datetime | None:
     if not CSV_TIME.fullmatch(text):
         return None
     try:
-        return datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+        return datetime.fromisoformat(text)
     except ValueError:
         return None
 
 
 def json_time(text: str) -> datetime | None:
+    if not JSON_TIME.fullmatch(text):
+        return None
     try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+        return datetime.fromisoformat(text[:-1])
     except ValueError:
         return None
 
@@ -129,7 +133,7 @@ def number(text: str) -> float | None:
 def whole_number(text: str) -> int | None:
     """Accepts `7` and `7.0`, as the contract asks of every reader."""
     value = number(text)
-    if value is None or value != int(value):
+    if value is None or not value.is_integer():
         return None
     return int(value)
 
@@ -174,8 +178,8 @@ def read_checked_json(path: Path, schema_name: str) -> tuple[Any, list[str]]:
     return value, schema_problems(value, schema_name)
 
 
-def read_table(path: Path) -> tuple[list[str], list[dict[str, str]], list[str]]:
-    """A CSV file with a header row. Rows come back only when the table has no holes."""
+def _read_table_rows(path: Path) -> tuple[list[str], list[list[str]], list[str]]:
+    """A CSV file with a header row, returning raw cell lists without per-row dicts."""
     text, problems = read_text(path)
     if problems:
         return [], [], problems
@@ -192,7 +196,15 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, str]], list[str]]:
     ]
     if problems:
         return header, [], problems
-    return header, [dict(zip(header, cells)) for cells in lines[1:]], []
+    return header, lines[1:], []
+
+
+def read_table(path: Path) -> tuple[list[str], list[dict[str, str]], list[str]]:
+    """A CSV file with a header row. Rows come back only when the table has no holes."""
+    header, raw_rows, problems = _read_table_rows(path)
+    if problems:
+        return header, [], problems
+    return header, [dict(zip(header, cells)) for cells in raw_rows], []
 
 
 # --- data/<norad>/ -----------------------------------------------------------
@@ -251,9 +263,14 @@ def tle_epoch(line1: str) -> datetime | None:
         day_of_year = float(line1[20:32])
     except ValueError:
         return None
+    if not math.isfinite(day_of_year):
+        return None
     # The format has two digits for the year. 57 to 99 mean 1957 to 1999.
     year = 2000 + two_digit_year if two_digit_year < 57 else 1900 + two_digit_year
-    return datetime(year, 1, 1) + timedelta(days=day_of_year - 1)
+    try:
+        return datetime(year, 1, 1) + timedelta(days=day_of_year - 1)
+    except (ValueError, OverflowError):
+        return None
 
 
 def tle_epoch_problems(record: dict[str, Any], where: str) -> list[str]:
@@ -290,60 +307,69 @@ def quality_shift(quality: str) -> timedelta | None:
     return timedelta(hours=int(match.group(1)))
 
 
-def orbit_time_problems(row: dict[str, str], frame: Frame) -> list[str]:
-    shift = quality_shift(row["time_quality"])
+def _orbit_time_problems(cells: list[str], col: dict[str, int], frame: Frame) -> list[str]:
+    quality = cells[col["time_quality"]]
+    frame_utc_text = cells[col["frame_utc"]]
+    shift = quality_shift(quality)
     if shift is None:
-        return [f"time_quality is '{row['time_quality']}'"]
-    frame_utc = csv_time(row["frame_utc"])
+        return [f"time_quality is '{quality}'"]
+    frame_utc = csv_time(frame_utc_text)
     if frame_utc is None:
-        return [f"frame_utc is '{row['frame_utc']}'"]
+        return [f"frame_utc is '{frame_utc_text}'"]
     if frame_utc - frame.time != shift:
         return [
-            f"frame_utc is {row['frame_utc']} and export_utc is {frame.time_text}, "
-            f"which does not fit time_quality '{row['time_quality']}'"
+            f"frame_utc is {frame_utc_text} and export_utc is {frame.time_text}, "
+            f"which does not fit time_quality '{quality}'"
         ]
     return []
 
 
-def orbit_number_problems(row: dict[str, str]) -> list[str]:
+def _orbit_number_problems(cells: list[str], col: dict[str, int]) -> list[str]:
     problems = []
     for column, (lowest, highest) in ORBIT_NUMBER_LIMITS.items():
-        value = number(row[column])
+        text = cells[col[column]]
+        value = number(text)
         too_low = value is not None and lowest is not None and value < lowest
         too_high = value is not None and highest is not None and value > highest
         if value is None or too_low or too_high:
-            problems.append(f"{column} is '{row[column]}'")
+            problems.append(f"{column} is '{text}'")
     # The only number that may be empty: the station position can be unknown.
-    if row["station_elev_deg"] != "" and number(row["station_elev_deg"]) is None:
-        problems.append(f"station_elev_deg is '{row['station_elev_deg']}'")
+    elev_text = cells[col["station_elev_deg"]]
+    if elev_text != "" and number(elev_text) is None:
+        problems.append(f"station_elev_deg is '{elev_text}'")
     return problems
 
 
-def orbit_row_problems(index: int, row: dict[str, str], frame: Frame) -> list[str]:
+def _orbit_row_problems(index: int, cells: list[str], col: dict[str, int], frame: Frame) -> list[str]:
     problems = []
-    if whole_number(row["row"]) != index:
-        problems.append(f"row is '{row['row']}'")
-    if row["export_utc"] != frame.time_text:
-        problems.append(f"export_utc is '{row['export_utc']}', frames.csv has '{frame.time_text}'")
-    if row["observer"] != frame.observer:
-        problems.append(f"observer is '{row['observer']}', frames.csv has '{frame.observer}'")
-    if row["rx_illum"] not in ILLUMINATIONS:
-        problems.append(f"rx_illum is '{row['rx_illum']}'")
-    problems += orbit_time_problems(row, frame)
-    problems += orbit_number_problems(row)
+    row_text = cells[col["row"]]
+    export_utc = cells[col["export_utc"]]
+    observer = cells[col["observer"]]
+    rx_illum = cells[col["rx_illum"]]
+    if whole_number(row_text) != index:
+        problems.append(f"row is '{row_text}'")
+    if export_utc != frame.time_text:
+        problems.append(f"export_utc is '{export_utc}', frames.csv has '{frame.time_text}'")
+    if observer != frame.observer:
+        problems.append(f"observer is '{observer}', frames.csv has '{frame.observer}'")
+    if rx_illum not in ILLUMINATIONS:
+        problems.append(f"rx_illum is '{rx_illum}'")
+    problems += _orbit_time_problems(cells, col, frame)
+    problems += _orbit_number_problems(cells, col)
     return [f"row {index}: {problem}" for problem in problems]
 
 
 def orbit_context_problems(path: Path, frames: list[Frame]) -> list[str]:
-    header, rows, problems = read_table(path)
+    header, rows, problems = _read_table_rows(path)
     if problems:
         return problems
     if set(header) != set(ORBIT_COLUMNS):
         return [f"the columns are {header}, the contract lists {ORBIT_COLUMNS}"]
     if len(rows) != len(frames):
         return [f"has {len(rows)} rows, frames.csv has {len(frames)}"]
-    for index, (row, frame) in enumerate(zip(rows, frames)):
-        problems += orbit_row_problems(index, row, frame)
+    col = {name: i for i, name in enumerate(header)}
+    for index, (cells, frame) in enumerate(zip(rows, frames)):
+        problems += _orbit_row_problems(index, cells, col, frame)
     return problems
 
 
@@ -367,7 +393,7 @@ def status_rule_problems(status: dict[str, Any], norad: int) -> list[str]:
     step, step_name = status["step"], status["step_name"]
     if status["stage"] != "pipeline" and (step is not None or step_name is not None):
         problems.append("step and step_name are filled outside of stage pipeline")
-    elif (step is None) != (step_name is None) or (step is not None and STEP_NAMES[step] != step_name):
+    elif (step is None) != (step_name is None) or (step is not None and STEP_NAMES.get(step) != step_name):
         problems.append(f"step is {step} and step_name is '{step_name}'")
     return problems
 
@@ -381,57 +407,70 @@ def read_fields(path: Path, norad: int) -> tuple[list[str] | None, list[str]]:
     return columns, norad_problems(fields, norad)
 
 
-def decoded_row_problems(row: dict[str, str], frame_count: int) -> list[str]:
+def _decoded_row_problems(cells: list[str], col: dict[str, int], frame_count: int) -> tuple[int | None, list[str]]:
     problems = []
-    frame_row = whole_number(row["frame_row"])
+    frame_row_text = cells[col["frame_row"]]
+    frame_row = whole_number(frame_row_text)
     if frame_row is None or not 0 <= frame_row < frame_count:
-        problems.append(f"frame_row '{row['frame_row']}' is not a row of frames.csv")
-    if quality_shift(row["time_quality"]) is None:
-        problems.append(f"time_quality is '{row['time_quality']}'")
-    if whole_number(row["duplicate"]) not in (0, 1):
-        problems.append(f"duplicate is '{row['duplicate']}'")
-    frame_len = whole_number(row["frame_len"])
+        problems.append(f"frame_row '{frame_row_text}' is not a row of frames.csv")
+    quality = cells[col["time_quality"]]
+    if quality_shift(quality) is None:
+        problems.append(f"time_quality is '{quality}'")
+    duplicate = cells[col["duplicate"]]
+    if whole_number(duplicate) not in (0, 1):
+        problems.append(f"duplicate is '{duplicate}'")
+    frame_len_text = cells[col["frame_len"]]
+    frame_len = whole_number(frame_len_text)
     if frame_len is None or frame_len < 0:
-        problems.append(f"frame_len is '{row['frame_len']}'")
-    if not FRAME_TYPE.fullmatch(row["frame_type"]):
-        problems.append(f"frame_type is '{row['frame_type']}'")
-    record_index = whole_number(row["record_index"])
-    if row["record_index"] != "" and (record_index is None or record_index < 0):
-        problems.append(f"record_index is '{row['record_index']}'")
-    if row["rx_illum"] not in ILLUMINATIONS:
-        problems.append(f"rx_illum is '{row['rx_illum']}'")
-    return problems + decoded_time_problems(row)
+        problems.append(f"frame_len is '{frame_len_text}'")
+    frame_type = cells[col["frame_type"]]
+    if not FRAME_TYPE.fullmatch(frame_type):
+        problems.append(f"frame_type is '{frame_type}'")
+    record_index_text = cells[col["record_index"]]
+    record_index = whole_number(record_index_text)
+    if record_index_text != "" and (record_index is None or record_index < 0):
+        problems.append(f"record_index is '{record_index_text}'")
+    rx_illum = cells[col["rx_illum"]]
+    if rx_illum not in ILLUMINATIONS:
+        problems.append(f"rx_illum is '{rx_illum}'")
+    return frame_row, problems + _decoded_time_problems(cells, col)
 
 
-def decoded_time_problems(row: dict[str, str]) -> list[str]:
-    frame_utc = csv_time(row["frame_utc"])
+def _decoded_time_problems(cells: list[str], col: dict[str, int]) -> list[str]:
+    frame_utc_text = cells[col["frame_utc"]]
+    frame_utc = csv_time(frame_utc_text)
     if frame_utc is None:
-        return [f"frame_utc is '{row['frame_utc']}'"]
-    if row["record_utc"] == "":
+        return [f"frame_utc is '{frame_utc_text}'"]
+    record_utc_text = cells[col["record_utc"]]
+    if record_utc_text == "":
         return []
-    record_utc = csv_time(row["record_utc"])
+    record_utc = csv_time(record_utc_text)
     if record_utc is None:
-        return [f"record_utc is '{row['record_utc']}'"]
+        return [f"record_utc is '{record_utc_text}'"]
     if record_utc - frame_utc > MAX_RECORD_AFTER_FRAME:
-        return [f"record_utc {row['record_utc']} is more than 10 minutes later than frame_utc {row['frame_utc']}"]
+        return [f"record_utc {record_utc_text} is more than 10 minutes later than frame_utc {frame_utc_text}"]
     return []
 
 
 def decoded_problems(path: Path, frame_count: int, field_columns: list[str] | None) -> list[str]:
-    header, rows, problems = read_table(path)
+    header, rows, problems = _read_table_rows(path)
     if problems:
         return problems
-    missing = [column for column in DECODED_COLUMNS if column not in header]
+    header_set = set(header)
+    missing = [column for column in DECODED_COLUMNS if column not in header_set]
     if missing:
         return [f"the fixed columns {missing} are missing"]
     if field_columns is None:
         problems.append("the columns named in fields.json were not checked: that file is missing or has problems")
     else:
-        unknown = sorted(set(field_columns) - set(header))
+        unknown = sorted(set(field_columns) - header_set)
         problems += [f"column '{column}' is named in fields.json and does not exist" for column in unknown]
-    for line_number, row in enumerate(rows, start=2):
-        problems += [f"line {line_number}: {problem}" for problem in decoded_row_problems(row, frame_count)]
-    seen = {whole_number(row["frame_row"]) for row in rows}
+    col = {name: i for i, name in enumerate(header)}
+    seen: set[int | None] = set()
+    for line_number, cells in enumerate(rows, start=2):
+        frame_row, row_problems = _decoded_row_problems(cells, col, frame_count)
+        seen.add(frame_row)
+        problems += [f"line {line_number}: {problem}" for problem in row_problems]
     problems += [f"row {index} of frames.csv has no row here" for index in range(frame_count) if index not in seen]
     return problems
 
@@ -439,16 +478,26 @@ def decoded_problems(path: Path, frame_count: int, field_columns: list[str] | No
 # --- whole folders -----------------------------------------------------------
 
 
-def check_satellite(norad: int, data_dir: Path, results_dir: Path) -> list[FileResult]:
-    """Checks every contract file that exists in data/<norad>/ and results/<norad>/."""
+def check_satellite(
+    norad: int, data_dir: Path, results_dir: Path, only: set[str] | None = None
+) -> list[FileResult]:
+    """Checks contract files in data/<norad>/ and results/<norad>/ that exist.
+
+    When `only` is given, only those filenames are checked (frames.csv is still
+    read internally if a requested file depends on it).
+    """
+    def wanted(name: str) -> bool:
+        return only is None or name in only
+
     data = data_dir / str(norad)
     results = results_dir / str(norad)
+    needs_frames = any(wanted(name) for name in ("frames.csv", "meta.json", "orbit_context.csv", "decoded.csv"))
     frames: list[Frame] = []
     frames_problems: list[str] | None = None
-    if (data / "frames.csv").is_file():
+    if needs_frames and (data / "frames.csv").is_file():
         frames, frames_problems = read_frames(data / "frames.csv")
 
-    def with_frames(path: Path, check: Any) -> FileResult:
+    def with_frames(path: Path, check: Callable[[Path], list[str]]) -> FileResult:
         # These files repeat or count rows of frames.csv. Without a sound
         # frames.csv every row of them would be reported as wrong.
         if not path.is_file():
@@ -459,24 +508,35 @@ def check_satellite(norad: int, data_dir: Path, results_dir: Path) -> list[FileR
             return FileResult(path, ["cannot be checked: frames.csv has problems"])
         return FileResult(path, check(path))
 
-    def alone(path: Path, check: Any) -> FileResult:
+    def alone(path: Path, check: Callable[[Path], list[str]]) -> FileResult:
         return FileResult(path, check(path) if path.is_file() else None)
 
-    field_columns: list[str] | None = None
-    fields_result = FileResult(results / "fields.json", None)
-    if fields_result.path.is_file():
-        field_columns, fields_problems = read_fields(fields_result.path, norad)
-        fields_result = FileResult(fields_result.path, fields_problems)
+    out: list[FileResult] = []
+    if wanted("frames.csv"):
+        out.append(FileResult(data / "frames.csv", frames_problems))
+    if wanted("tle_history.json"):
+        out.append(alone(data / "tle_history.json", tle_history_problems))
+    if wanted("meta.json"):
+        out.append(with_frames(data / "meta.json", lambda path: meta_problems(path, norad, frames)))
+    if wanted("orbit_context.csv"):
+        out.append(with_frames(data / "orbit_context.csv", lambda path: orbit_context_problems(path, frames)))
+    if wanted("status.json"):
+        out.append(alone(results / "status.json", lambda path: status_problems(path, norad)))
 
-    return [
-        FileResult(data / "frames.csv", frames_problems),
-        alone(data / "tle_history.json", tle_history_problems),
-        with_frames(data / "meta.json", lambda path: meta_problems(path, norad, frames)),
-        with_frames(data / "orbit_context.csv", lambda path: orbit_context_problems(path, frames)),
-        alone(results / "status.json", lambda path: status_problems(path, norad)),
-        fields_result,
-        with_frames(results / "decoded.csv", lambda path: decoded_problems(path, len(frames), field_columns)),
-    ]
+    field_columns: list[str] | None = None
+    fields_result: FileResult | None = None
+    if wanted("fields.json") or wanted("decoded.csv"):
+        fields_path = results / "fields.json"
+        if fields_path.is_file():
+            field_columns, fields_problems = read_fields(fields_path, norad)
+            fields_result = FileResult(fields_path, fields_problems)
+        else:
+            fields_result = FileResult(fields_path, None)
+    if wanted("fields.json") and fields_result is not None:
+        out.append(fields_result)
+    if wanted("decoded.csv"):
+        out.append(with_frames(results / "decoded.csv", lambda path: decoded_problems(path, len(frames), field_columns)))
+    return out
 
 
 def shortlist_problems(path: Path, satellites: list[int] | None) -> list[str]:

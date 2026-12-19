@@ -3,6 +3,7 @@ status answers of the API (contracts/README.md, section 4)."""
 
 import json
 import os
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -47,10 +48,14 @@ def status_path(results_dir: Path, norad: int) -> Path:
 def write_in_one_step(path: Path, text: str) -> None:
     """A reader never sees a half-written file (contracts/README.md, section 2)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    # newline: Python on Windows would write "\r\n", the contract allows only "\n".
-    temporary.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(temporary, path)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        # newline: Python on Windows would write "\r\n", the contract allows only "\n".
+        temporary.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def write_status(results_dir: Path, status: Status) -> None:

@@ -5,8 +5,10 @@ section 5, last point). Nobody else may rely on their shape.
 """
 
 import csv
-import io
+import itertools
 import math
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC
 from pathlib import Path
@@ -24,17 +26,28 @@ Table = dict[str, Column]
 
 # Parsed files, kept as long as the file on disk does not change. A decoded.csv
 # of 25,000 rows takes about a second to parse and the page asks for it often.
-_cache: dict[Path, tuple[tuple[int, int], Any]] = {}
+_CACHE_MAX_ENTRIES = 64
+_cache: OrderedDict[Path, tuple[tuple[int, int], Any]] = OrderedDict()
+_cache_lock = threading.Lock()
 
 
 def cached(path: Path, load: Callable[[Path], Any]) -> Any:
-    stat = path.stat()
+    try:
+        stat = path.stat()
+    except FileNotFoundError as error:
+        raise ApiError(404, f"There is no {path.name} for this satellite yet.") from error
     stamp = (stat.st_mtime_ns, stat.st_size)
-    hit = _cache.get(path)
-    if hit is not None and hit[0] == stamp:
-        return hit[1]
+    with _cache_lock:
+        hit = _cache.get(path)
+        if hit is not None and hit[0] == stamp:
+            _cache.move_to_end(path)
+            return hit[1]
     value = load(path)
-    _cache[path] = (stamp, value)
+    with _cache_lock:
+        _cache[path] = (stamp, value)
+        _cache.move_to_end(path)
+        while len(_cache) > _CACHE_MAX_ENTRIES:
+            _cache.popitem(last=False)
     return value
 
 
@@ -55,11 +68,17 @@ def sources(settings: Settings, norad: int) -> dict[Source, bool]:
     }
 
 
-def shown_source(settings: Settings, satellite: Satellite, wanted: str | None) -> Source:
+def shown_source(
+    settings: Settings,
+    satellite: Satellite,
+    wanted: str | None,
+    available: dict[Source, bool] | None = None,
+) -> Source:
     """Whose result the detail view shows. The reader may pick either one
     that is there. Without a pick, or when the pick is not there (a new run
     removes the old result), it is the one the app shows by itself."""
-    available = sources(settings, satellite.status["norad"])
+    if available is None:
+        available = sources(settings, satellite.status["norad"])
     if wanted == "pipeline" and available["pipeline"]:
         return "pipeline"
     if wanted == "reference" and available["reference"]:
@@ -103,15 +122,19 @@ def typed_column(cells: list[str]) -> Column:
 
 def read_table(path: Path) -> Table:
     """A CSV file with a header row, as one list per column."""
-    text = path.read_text(encoding="utf-8")
-    rows = list(csv.reader(io.StringIO(text, newline="")))
-    if not rows:
-        raise ApiError(500, f"{path.name} is empty: it has no header row.")
-    header, body = rows[0], rows[1:]
-    for number, row in enumerate(body, start=2):
-        if len(row) != len(header):
-            raise ApiError(500, f"{path.name}, line {number}: {len(row)} cells, the header has {len(header)}.")
-    return {name: typed_column([row[index] for row in body]) for index, name in enumerate(header)}
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        reader = csv.reader(fh)
+        header = next(reader, None)
+        if header is None:
+            raise ApiError(500, f"{path.name} is empty: it has no header row.")
+        columns: list[list[str]] = [[] for _ in header]
+        expected = len(header)
+        for number, row in enumerate(reader, start=2):
+            if len(row) != expected:
+                raise ApiError(500, f"{path.name}, line {number}: {len(row)} cells, the header has {expected}.")
+            for col, cell in zip(columns, row):
+                col.append(cell)
+    return {name: typed_column(col) for name, col in zip(header, columns)}
 
 
 def table_answer(path: Path) -> dict[str, Any]:
@@ -209,7 +232,7 @@ def example_rows(messages: list[str], count: int) -> list[int]:
     rows: list[int] = []
     for start in starts:
         # The message at the start may be a copy of one already taken.
-        for row in [*range(start, len(messages)), *range(start)]:
+        for row in itertools.chain(range(start, len(messages)), range(start)):
             if messages[row] not in taken:
                 taken.add(messages[row])
                 rows.append(row)
@@ -217,10 +240,8 @@ def example_rows(messages: list[str], count: int) -> list[int]:
     return sorted(rows)
 
 
-def examples_answer(settings: Settings, norad: int) -> dict[str, Any]:
-    """Three messages of the satellite read as text. They show what it sends
-    when the pipeline found nothing to decode."""
-    lines = frame_lines(settings, norad)
+def _build_examples(path: Path) -> dict[str, Any]:
+    lines = read_frame_lines(path)
     parts = [frame_parts(lines, row) for row in range(len(lines))]
     messages = []
     for row in example_rows([part[1].lower() for part in parts], 3):
@@ -239,6 +260,13 @@ def examples_answer(settings: Settings, norad: int) -> dict[str, Any]:
             }
         )
     return {"message_count": len(lines), "messages": messages}
+
+
+def examples_answer(settings: Settings, norad: int) -> dict[str, Any]:
+    """Three messages of the satellite read as text. They show what it sends
+    when the pipeline found nothing to decode."""
+    path = existing(data_file(settings, norad, "frames.csv"), "frames.csv")
+    return cached(path, _build_examples)
 
 
 # --- texts and files ---------------------------------------------------------
@@ -278,10 +306,16 @@ def detail_answer(settings: Settings, runs: Runs, norad: int, wanted: str | None
     while a run goes on, so the fields appear as the pipeline finds them.
     `wanted` is the result the reader picked: "pipeline" or "reference"."""
     satellite = read_satellite(settings, runs, norad)
-    shown = shown_source(settings, satellite, wanted)
+    available = sources(settings, norad)
+    shown = shown_source(settings, satellite, wanted, available)
     results = source_folder(settings, norad, shown)
-    shown_name = f"{results.parent.name}/{norad}/fields.json"
-    fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown_name, norad)
+    if shown == satellite.source and satellite.fields is not None:
+        fields = satellite.fields
+        fields_problem = None
+    else:
+        shown_name = f"{results.parent.name}/{norad}/fields.json"
+        fields, fields_problem = read_own_json(results / "fields.json", "fields.schema.json", shown_name, norad)
+    ref_generated = fields["generated"] if shown == "reference" and fields is not None else reference_generated(settings, norad)
     # The status above a result made by hand belongs to a run of the app.
     under_own_status = (
         shown == "reference" and satellite.source == "reference" and satellite.status["state"] != "decoded"
@@ -291,8 +325,8 @@ def detail_answer(settings: Settings, runs: Runs, norad: int, wanted: str | None
         "status": satellite.status,
         # Whose result `fields` and `has` describe, and what else there is to pick.
         "shown": shown,
-        "sources": sources(settings, norad),
-        "reference_generated": reference_generated(settings, norad),
+        "sources": available,
+        "reference_generated": ref_generated,
         "fields": fields,
         "fields_problem": fields_problem or satellite.reference_problem,
         "has": {
