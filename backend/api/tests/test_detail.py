@@ -183,6 +183,9 @@ def test_three_example_messages_as_text(client: TestClient) -> None:
         "byte_count": 34,
         "text": "······`·····`a··EXAMPLE-SAT BEACON",
     }
+    # Both /examples and /frames/{row} cache against frames.csv and must coexist cleanly.
+    assert get(client, "frames/3")["row"] == 3
+    assert get(client, "examples")["message_count"] == 7
 
 
 def test_example_message_that_is_not_hex_is_an_error(settings: Settings, client: TestClient) -> None:

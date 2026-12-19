@@ -1,5 +1,6 @@
 """The web server's side of the chains: starting them and knowing which run."""
 
+import contextlib
 import json
 import logging
 import subprocess
@@ -90,7 +91,8 @@ class Runs:
                     "message": f"The run could not be started: {error}",
                     "finished_at_utc": now_utc(),
                 }
-                write_status(settings.results_dir, failed)
+                with contextlib.suppress(OSError):
+                    write_status(settings.results_dir, failed)
                 raise ApiError(500, f"The run could not be started: {error}") from error
             return status
 

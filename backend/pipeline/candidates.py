@@ -120,7 +120,7 @@ def read_candidate(
         distinct=distinct,
         low=low,
         high=high,
-        roughness=0.0 if distinct == 1 else roughness(values, pairs, low, high),
+        roughness=roughness(values, pairs, low, high),
     )
 
 

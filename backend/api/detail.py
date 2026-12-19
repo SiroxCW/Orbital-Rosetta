@@ -27,7 +27,8 @@ Table = dict[str, Column]
 # Parsed files, kept as long as the file on disk does not change. A decoded.csv
 # of 25,000 rows takes about a second to parse and the page asks for it often.
 _CACHE_MAX_ENTRIES = 64
-_cache: OrderedDict[Path, tuple[tuple[int, int], Any]] = OrderedDict()
+_CacheKey = tuple[Path, Callable[[Path], Any]]
+_cache: OrderedDict[_CacheKey, tuple[tuple[int, int], Any]] = OrderedDict()
 _cache_lock = threading.Lock()
 
 
@@ -37,15 +38,16 @@ def cached(path: Path, load: Callable[[Path], Any]) -> Any:
     except FileNotFoundError as error:
         raise ApiError(404, f"There is no {path.name} for this satellite yet.") from error
     stamp = (stat.st_mtime_ns, stat.st_size)
+    key: _CacheKey = (path, load)
     with _cache_lock:
-        hit = _cache.get(path)
+        hit = _cache.get(key)
         if hit is not None and hit[0] == stamp:
-            _cache.move_to_end(path)
+            _cache.move_to_end(key)
             return hit[1]
     value = load(path)
     with _cache_lock:
-        _cache[path] = (stamp, value)
-        _cache.move_to_end(path)
+        _cache[key] = (stamp, value)
+        _cache.move_to_end(key)
         while len(_cache) > _CACHE_MAX_ENTRIES:
             _cache.popitem(last=False)
     return value
@@ -241,7 +243,7 @@ def example_rows(messages: list[str], count: int) -> list[int]:
 
 
 def _build_examples(path: Path) -> dict[str, Any]:
-    lines = read_frame_lines(path)
+    lines: list[str] = cached(path, read_frame_lines)
     parts = [frame_parts(lines, row) for row in range(len(lines))]
     messages = []
     for row in example_rows([part[1].lower() for part in parts], 3):
