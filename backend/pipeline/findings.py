@@ -6,6 +6,7 @@ text is built from the measured numbers.
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -92,9 +93,10 @@ def formula_factor(formula: str) -> float | None:
     if match.group(1) is None:
         return 1.0
     number = float(match.group(2))
-    if number == 0:
+    if not math.isfinite(number) or number == 0:
         return None
-    return number if match.group(1) == "*" else 1 / number
+    factor = number if match.group(1) == "*" else 1 / number
+    return factor if math.isfinite(factor) and factor != 0 else None
 
 
 def describe(index: int, finding: Finding) -> dict[str, Any]:

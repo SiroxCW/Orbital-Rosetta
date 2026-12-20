@@ -88,10 +88,16 @@ def read_orbit_rows(path: Path) -> list[dict[str, str]]:
         return list(reader)
 
 
+def _parse_frame_utc(text: str) -> datetime:
+    if len(text) != 19 or text[10] != " ":
+        raise ValueError(text)
+    return datetime.fromisoformat(text)
+
+
 def to_message(row: int, frame: tuple[bytes, str], orbit: dict[str, str], path: Path) -> Message:
     try:
         stated_row = float(orbit["row"])
-        frame_utc = datetime.strptime(orbit["frame_utc"], CSV_TIME_FORMAT)
+        frame_utc = _parse_frame_utc(orbit["frame_utc"])
     except (TypeError, ValueError):
         raise PipelineError(f"{path} line {row + 2}: row or frame_utc cannot be read.") from None
     if stated_row != row:

@@ -52,6 +52,8 @@ def model_note(model: Model) -> str:
 def json_object(text: str) -> dict[str, Any]:
     """The JSON object in the text of a model. A code fence or a sentence around it is ignored."""
     start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end < start:
+        raise PipelineError("The model did not answer with JSON.")
     try:
         data = json.loads(text[start : end + 1])
     except ValueError:

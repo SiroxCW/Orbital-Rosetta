@@ -112,6 +112,29 @@ def test_llm_validation_rejects_unhashable_bool_and_empty_lists() -> None:
     assert judgments == {}
     assert problems == ['the list "findings" is empty']
 
+    from backend.pipeline.findings import formula_factor
+    from backend.pipeline.ksy import TypeLayout, type_lines
+    from backend.pipeline.physics import DecodedColumn
+
+    # Infinite or underflowed-to-zero formula factors must be rejected.
+    assert formula_factor("raw * " + "9" * 400) is None
+    assert formula_factor("raw / " + "9" * 400) is None
+
+    # Kaitai helper instance names must never collide with a column ending in _raw.
+    layout = TypeLayout(
+        label="len10",
+        length=10,
+        markers=[],
+        checksum_seen=False,
+        columns=[
+            DecodedColumn("len10_offset_0", "len10", 0, "u16 LE", 0.5),
+            DecodedColumn("len10_offset_0_raw", "len10", 2, "u16 LE", 1.0),
+        ],
+    )
+    rendered = "\n".join(type_lines(layout, {"len10_offset_0": "d1", "len10_offset_0_raw": "d2"}))
+    assert rendered.count("      len10_offset_0_raw:") == 1
+    assert "      len10_offset_0_raw_:" in rendered
+
 
 def test_provider_claude_uses_the_claude_entries(tmp_path: Path) -> None:
     entries = {"provider": "claude", "grok": "grok-key", "grok_model": "g", "claude": "claude-key", "claude_model": "c"}

@@ -136,14 +136,23 @@ def payload_lines(layouts: list[TypeLayout]) -> list[str]:
     return lines
 
 
-def raw_lines(name: str, offset: int, kind: str) -> list[str]:
+def _unique_helper(base: str, taken: set[str]) -> str:
+    candidate = base
+    while candidate in taken:
+        candidate = f"{candidate}_"
+    taken.add(candidate)
+    return candidate
+
+
+def raw_lines(name: str, offset: int, kind: str, taken: set[str]) -> list[str]:
     """The instance that reads the raw number of one field."""
     if kind not in SHIFTS_OF_THREE_BYTES:
         return [f"      {name}:", f"        pos: {offset}", f"        type: {KAITAI_TYPES[kind]}"]
     lines = []
-    for index in range(kind_width(kind)):
-        lines += [f"      {name}_byte_{index}:", f"        pos: {offset + index}", "        type: u1"]
-    parts = [f"({name}_byte_{index} << {shift})" for index, shift in enumerate(SHIFTS_OF_THREE_BYTES[kind])]
+    byte_names = [_unique_helper(f"{name}_byte_{index}", taken) for index in range(kind_width(kind))]
+    for index, byte_name in enumerate(byte_names):
+        lines += [f"      {byte_name}:", f"        pos: {offset + index}", "        type: u1"]
+    parts = [f"({byte_names[index]} << {shift})" for index, shift in enumerate(SHIFTS_OF_THREE_BYTES[kind])]
     return lines + [f"      {name}:", f"        value: {quoted(' | '.join(parts))}"]
 
 
@@ -155,12 +164,12 @@ def field_doc(field: dict[str, Any]) -> str:
     )
 
 
-def field_lines(column: DecodedColumn, doc: str) -> list[str]:
+def field_lines(column: DecodedColumn, doc: str, taken: set[str]) -> list[str]:
     """The instances of one field: its raw number and, when it has a formula, the converted value."""
     if column.factor == 1:
-        return raw_lines(column.column, column.offset, column.kind) + [f"        doc: {quoted(doc)}"]
-    raw_name = f"{column.column}_raw"
-    return raw_lines(raw_name, column.offset, column.kind) + [
+        return raw_lines(column.column, column.offset, column.kind, taken) + [f"        doc: {quoted(doc)}"]
+    raw_name = _unique_helper(f"{column.column}_raw", taken)
+    return raw_lines(raw_name, column.offset, column.kind, taken) + [
         f"      {column.column}:",
         f"        value: {quoted(f'{raw_name} * {column.factor!r}')}",
         f"        doc: {quoted(doc)}",
@@ -173,8 +182,9 @@ def type_lines(layout: TypeLayout, docs: dict[str, str]) -> list[str]:
         f"    doc: {quoted(f'Payload of {layout.length} bytes. Offsets count from its first byte.')}",
         "    instances:",
     ]
+    taken = {column.column for column in layout.columns}
     for column in layout.columns:
-        lines += field_lines(column, docs[column.column])
+        lines += field_lines(column, docs[column.column], taken)
     return lines
 
 
