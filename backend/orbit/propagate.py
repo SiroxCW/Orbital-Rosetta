@@ -61,10 +61,17 @@ def datetime_to_jday(dt_utc: datetime) -> tuple[float, float]:
     )
 
 
+def _normalize_utc(dt_utc: datetime) -> datetime:
+    if dt_utc.tzinfo is None:
+        raise ValueError(f"Expected timezone-aware UTC datetime, got naive datetime: {dt_utc!r}")
+    return dt_utc.astimezone(timezone.utc)
+
+
 def compile_tles(records: list[TleRecord]) -> list[CompiledTle]:
     """Compile TLE records with SGP4, skipping invalid entries, sorted oldest first."""
     compiled: list[CompiledTle] = []
     for rec in records:
+        epoch_utc = _normalize_utc(rec.epoch_utc)
         try:
             satrec = Satrec.twoline2rv(rec.line1, rec.line2)
         except Exception:
@@ -76,8 +83,8 @@ def compile_tles(records: list[TleRecord]) -> list[CompiledTle]:
             continue
         compiled.append(
             CompiledTle(
-                epoch_utc=rec.epoch_utc,
-                epoch_ts=rec.epoch_utc.timestamp(),
+                epoch_utc=epoch_utc,
+                epoch_ts=epoch_utc.timestamp(),
                 satrec=satrec,
             )
         )
@@ -85,12 +92,6 @@ def compile_tles(records: list[TleRecord]) -> list[CompiledTle]:
         raise ValueError("No valid TLE records remain after SGP4 compilation")
     compiled.sort(key=lambda item: item.epoch_ts)
     return compiled
-
-
-def _normalize_utc(dt_utc: datetime) -> datetime:
-    if dt_utc.tzinfo is None:
-        raise ValueError(f"Expected timezone-aware UTC datetime, got naive datetime: {dt_utc!r}")
-    return dt_utc.astimezone(timezone.utc)
 
 
 def _propagate_jday(
@@ -102,6 +103,8 @@ def _propagate_jday(
 ) -> tuple[tuple[float, float, float], float]:
     if not tles:
         raise ValueError("TLE list must not be empty")
+    if epoch_timestamps is not None and len(epoch_timestamps) != len(tles):
+        raise ValueError("epoch_timestamps length must match tles")
     dt_ts = dt_utc.timestamp()
 
     if epoch_timestamps is not None:
@@ -287,7 +290,7 @@ def station_elevation_deg(
 
 def sun_position_eci_km(jd: float, fr: float) -> tuple[float, float, float]:
     """Compute low-precision Astronomical Almanac Sun vector in ECI (km)."""
-    t_cent = ((jd - 2451545.0) + fr) / 36525.0
+    t_cent = ((jd - _J2000_JD) + fr) / _DAYS_PER_JULIAN_CENTURY
     mean_lon_deg = (280.4606184 + 36000.77005361 * t_cent) % 360.0
     mean_anom_rad = math.radians((357.5277233 + 35999.05034 * t_cent) % 360.0)
 
@@ -333,9 +336,9 @@ def classify_illumination(
     d_perp = math.sqrt(max(0.0, r_sq - proj * proj))
 
     sin_ap = (R_SUN_KM + R_EARTH_KM) / d_sun
-    tan_ap = sin_ap / math.sqrt(1.0 - sin_ap * sin_ap)
+    tan_ap = sin_ap / math.sqrt(max(1e-15, 1.0 - sin_ap * sin_ap))
     sin_au = (R_SUN_KM - R_EARTH_KM) / d_sun
-    tan_au = sin_au / math.sqrt(1.0 - sin_au * sin_au)
+    tan_au = sin_au / math.sqrt(max(1e-15, 1.0 - sin_au * sin_au))
 
     r_pen = R_EARTH_KM + anti_sun_dist * tan_ap
     r_umb = R_EARTH_KM - anti_sun_dist * tan_au

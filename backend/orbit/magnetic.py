@@ -10,6 +10,10 @@ import numpy as np
 import ppigrf
 
 
+_IGRF_MIN_DT = datetime(1900, 1, 1, 12, 0, 0)
+_IGRF_MAX_DT = datetime(2030, 1, 1, 0, 0, 0)
+
+
 def compute_mag_expected_nt(
     lats_deg: Sequence[float],
     lons_deg: Sequence[float],
@@ -32,20 +36,23 @@ def compute_mag_expected_nt(
         utc = dt.astimezone(timezone.utc)
         groups[(utc.year, utc.month, utc.day)].append(idx)
 
-    results = [0.0] * n
-    for (year, month, day), indices in groups.items():
-        # ppigrf requires naive datetime; midday avoids extra evaluations per day
-        day_dt = datetime(year, month, day, 12, 0, 0)
-        lons_arr = np.array([lons_deg[i] for i in indices], dtype=np.float64)
-        lats_arr = np.array([lats_deg[i] for i in indices], dtype=np.float64)
-        # ppigrf expects altitude >= 0 km above the reference ellipsoid.
-        alts_arr = np.array([max(alts_km[i], 0.0) for i in indices], dtype=np.float64)
+    lons_all = np.asarray(lons_deg, dtype=np.float64)
+    lats_all = np.asarray(lats_deg, dtype=np.float64)
+    # ppigrf expects altitude >= 0 km above the reference ellipsoid.
+    alts_all = np.maximum(np.asarray(alts_km, dtype=np.float64), 0.0)
+    results_arr = np.empty(n, dtype=np.float64)
 
-        be, bn, bu = ppigrf.igrf(lons_arr, lats_arr, alts_arr, day_dt)
+    for (year, month, day), indices in groups.items():
+        # Clamp to ppigrf's covered coefficient window so corrupt `bad` timestamps
+        # (< 1900 or >= 2030) neither crash with NaN nor emit stdout warnings.
+        raw_dt = datetime(year, month, day, 12, 0, 0)
+        day_dt = min(max(raw_dt, _IGRF_MIN_DT), _IGRF_MAX_DT)
+        idx_arr = np.asarray(indices, dtype=np.intp)
+
+        be, bn, bu = ppigrf.igrf(lons_all[idx_arr], lats_all[idx_arr], alts_all[idx_arr], day_dt)
         totals = np.sqrt(be[0] ** 2 + bn[0] ** 2 + bu[0] ** 2)
         if not np.all(np.isfinite(totals)):
             raise ValueError(f"IGRF produced non-finite magnetic field on {year:04d}-{month:02d}-{day:02d}")
-        for idx, val in zip(indices, totals.tolist(), strict=True):
-            results[idx] = val
+        results_arr[idx_arr] = totals
 
-    return results
+    return results_arr.tolist()

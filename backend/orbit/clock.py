@@ -15,6 +15,8 @@ from .propagate import (
 )
 
 MIN_ELEVATION_OK_DEG = -2.0
+DEEP_BELOW_HORIZON_DEG = -8.0
+SAME_PASS_GUARD_WINDOW = timedelta(minutes=20)
 MIN_BAD_ROWS_FOR_CLOCK_FIX = 5
 SAMPLE_LIMIT = 100
 MIN_HIT_RATE = 0.70
@@ -60,11 +62,15 @@ def detect_station_clock_shifts(
                 for i in range(SAMPLE_LIMIT)
             ]
 
+        n_sample = len(sample)
+        min_relevant_hits = (MIN_HIT_RATE - MIN_MARGIN) * n_sample
         candidates: list[tuple[float, int]] = []
         for shift_h in CANDIDATE_HOUR_SHIFTS:
             delta = timedelta(hours=shift_h)
             hits = 0
-            for frame in sample:
+            for sample_idx, frame in enumerate(sample):
+                if hits + (n_sample - sample_idx) < min_relevant_hits:
+                    break
                 shifted_dt = frame.dt_utc + delta
                 try:
                     _r_teme, _age, _jd, _fr, r_ecef = propagate_to_ecef(shifted_dt, tles, epochs)
@@ -72,7 +78,7 @@ def detect_station_clock_shifts(
                     continue
                 if station_elevation_from_geometry(r_ecef, geom) >= min_elev_deg:
                     hits += 1
-            hit_rate = hits / len(sample)
+            hit_rate = hits / n_sample
             candidates.append((hit_rate, shift_h))
 
         candidates.sort(key=lambda item: (-item[0], abs(item[1]), item[1]))

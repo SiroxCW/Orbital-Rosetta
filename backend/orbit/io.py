@@ -126,27 +126,28 @@ def _parse_json_utc(ts: object) -> datetime:
     return _parse_fixed_utc(ts, "T", "Z", "JSON UTC timestamp (expected YYYY-MM-DDTHH:MM:SSZ)")
 
 
+_ALLOWED_ILLUM = frozenset({"sunlit", "penumbra", "eclipse"})
+
+
 def read_frames(path: Path) -> list[FrameRow]:
     """Read pipe-separated ``frames.csv`` without header."""
     if not path.is_file():
         raise ValueError(f"Frames file not found: {path}")
     rows: list[FrameRow] = []
-    with path.open("r", encoding="utf-8") as fh:
-        for raw_line in fh:
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        for row_idx, raw_line in enumerate(fh):
             line = raw_line.rstrip("\r\n")
-            if not line.strip():
-                continue
             parts = line.split("|")
             if len(parts) != 4:
                 raise ValueError(
-                    f"Invalid frames.csv row {len(rows)}: expected 4 pipe-separated parts, got {len(parts)}"
+                    f"Invalid frames.csv row {row_idx}: expected 4 pipe-separated parts, got {len(parts)}"
                 )
             export_utc = parts[0]
             dt_utc = _parse_csv_utc(export_utc)
             observer = parts[3]
             rows.append(
                 FrameRow(
-                    row=len(rows),
+                    row=row_idx,
                     export_utc=export_utc,
                     dt_utc=dt_utc,
                     observer=observer,
@@ -194,7 +195,14 @@ def read_tle_history(path: Path) -> list[TleRecord]:
     return records
 
 
-def _format_float(value: float, decimals: int, *, non_negative: bool = False) -> str:
+def _format_float(
+    value: float,
+    decimals: int,
+    *,
+    non_negative: bool = False,
+    min_val: float | None = None,
+    max_val: float | None = None,
+) -> str:
     """Format a finite float cleanly with ``.`` decimal separator and no ``-0.0``."""
     if not math.isfinite(value):
         raise ValueError(f"Non-finite numeric output value: {value!r}")
@@ -203,6 +211,8 @@ def _format_float(value: float, decimals: int, *, non_negative: bool = False) ->
     rounded = round(value, decimals)
     if rounded == 0.0:
         rounded = 0.0
+    if (min_val is not None and rounded < min_val) or (max_val is not None and rounded > max_val):
+        raise ValueError(f"Numeric output value {rounded!r} out of bounds [{min_val}, {max_val}]")
     return f"{rounded:.{decimals}f}"
 
 
@@ -224,10 +234,12 @@ def write_orbit_context(path: Path, rows: list[OrbitContextRow]) -> None:
             writer = csv.writer(tmp_file, lineterminator="\n")
             writer.writerow(ORBIT_CONTEXT_HEADER)
             for item in rows:
+                if item.rx_illum not in _ALLOWED_ILLUM:
+                    raise ValueError(f"Invalid rx_illum value: {item.rx_illum!r}")
                 elev_str = (
                     ""
                     if item.station_elev_deg is None
-                    else _format_float(item.station_elev_deg, 3)
+                    else _format_float(item.station_elev_deg, 3, min_val=-90.0, max_val=90.0)
                 )
                 writer.writerow(
                     [
@@ -236,10 +248,10 @@ def write_orbit_context(path: Path, rows: list[OrbitContextRow]) -> None:
                         item.observer,
                         item.frame_utc,
                         item.rx_illum,
-                        _format_float(item.rx_lat, 3),
-                        _format_float(item.rx_lon, 3),
+                        _format_float(item.rx_lat, 3, min_val=-90.0, max_val=90.0),
+                        _format_float(item.rx_lon, 3, min_val=-180.0, max_val=180.0),
                         _format_float(item.rx_alt_km, 3),
-                        _format_float(item.mag_expected_nt, 1),
+                        _format_float(item.mag_expected_nt, 1, non_negative=True),
                         elev_str,
                         _format_float(item.tle_age_days, 3, non_negative=True),
                         item.time_quality,

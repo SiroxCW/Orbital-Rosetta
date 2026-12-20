@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import sys
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .clock import MIN_ELEVATION_OK_DEG, detect_station_clock_shifts, format_shift_quality
+from .clock import (
+    DEEP_BELOW_HORIZON_DEG,
+    MIN_BAD_ROWS_FOR_CLOCK_FIX,
+    MIN_ELEVATION_OK_DEG,
+    SAME_PASS_GUARD_WINDOW,
+    detect_station_clock_shifts,
+    format_shift_quality,
+)
 from .io import (
     FrameRow,
     OrbitContextRow,
@@ -58,6 +66,17 @@ def _surface_and_illumination(
     return lat_deg, lon_deg, alt_km, illum
 
 
+def _near_any_ok_timestamp(dt_utc: datetime, sorted_ok_dts: list[datetime]) -> bool:
+    if not sorted_ok_dts:
+        return False
+    pos = bisect_left(sorted_ok_dts, dt_utc)
+    if pos < len(sorted_ok_dts) and sorted_ok_dts[pos] - dt_utc <= SAME_PASS_GUARD_WINDOW:
+        return True
+    if pos > 0 and dt_utc - sorted_ok_dts[pos - 1] <= SAME_PASS_GUARD_WINDOW:
+        return True
+    return False
+
+
 def _evaluate_frames_initial(
     frames: list[FrameRow],
     compiled_tles: list[CompiledTle],
@@ -69,18 +88,28 @@ def _evaluate_frames_initial(
     dict[str, StationGeometry],
 ]:
     evals: list[_FrameEval] = []
-    bad_indices_by_observer: dict[str, list[int]] = defaultdict(list)
+    raw_bad_indices: dict[str, list[int]] = defaultdict(list)
+    ok_dts_by_observer: dict[str, list[datetime]] = defaultdict(list)
     station_coords_by_observer: dict[str, tuple[float, float]] = {}
     station_geoms_cache: dict[str, StationGeometry | None] = {}
     station_geoms_by_observer: dict[str, StationGeometry] = {}
+    state_by_dt: dict[
+        datetime, tuple[float, tuple[float, float, float], float, float, float, str]
+    ] = {}
 
     for idx, frame in enumerate(frames):
-        r_teme, tle_age_days, jd, fr, r_ecef = propagate_to_ecef(
-            frame.dt_utc, compiled_tles, epoch_timestamps
-        )
-        lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
-            r_teme, r_ecef, jd, fr
-        )
+        cached_state = state_by_dt.get(frame.dt_utc)
+        if cached_state is None:
+            r_teme, tle_age_days, jd, fr, r_ecef = propagate_to_ecef(
+                frame.dt_utc, compiled_tles, epoch_timestamps
+            )
+            lat_deg, lon_deg, alt_km, illum = _surface_and_illumination(
+                r_teme, r_ecef, jd, fr
+            )
+            cached_state = (tle_age_days, r_ecef, lat_deg, lon_deg, alt_km, illum)
+            state_by_dt[frame.dt_utc] = cached_state
+        else:
+            tle_age_days, r_ecef, lat_deg, lon_deg, alt_km, illum = cached_state
 
         if frame.observer not in station_geoms_cache:
             coords = parse_observer_locator(frame.observer)
@@ -100,9 +129,10 @@ def _evaluate_frames_initial(
             elev_deg = station_elevation_from_geometry(r_ecef, geom)
             if elev_deg >= MIN_ELEVATION_OK_DEG:
                 quality = "ok"
+                ok_dts_by_observer[frame.observer].append(frame.dt_utc)
             else:
                 quality = "bad"
-                bad_indices_by_observer[frame.observer].append(idx)
+                raw_bad_indices[frame.observer].append(idx)
 
         evals.append(
             _FrameEval(
@@ -117,6 +147,22 @@ def _evaluate_frames_initial(
                 quality=quality,
             )
         )
+
+    # Filter out horizon-grazing AOS/LOS tails adjacent to verified `ok` passes,
+    # and only nominate stations that have enough deep-below-horizon bad rows.
+    bad_indices_by_observer: dict[str, list[int]] = {}
+    for observer, indices in raw_bad_indices.items():
+        sorted_ok = sorted(ok_dts_by_observer.get(observer, ()))
+        eligible = [
+            idx for idx in indices if not _near_any_ok_timestamp(frames[idx].dt_utc, sorted_ok)
+        ]
+        deep_count = sum(
+            1
+            for idx in eligible
+            if evals[idx].elev_deg is not None and evals[idx].elev_deg < DEEP_BELOW_HORIZON_DEG
+        )
+        if deep_count >= MIN_BAD_ROWS_FOR_CLOCK_FIX:
+            bad_indices_by_observer[observer] = eligible
 
     return evals, bad_indices_by_observer, station_coords_by_observer, station_geoms_by_observer
 
