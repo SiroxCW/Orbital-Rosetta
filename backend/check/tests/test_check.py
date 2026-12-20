@@ -317,3 +317,14 @@ def test_command_honors_rosetta_satellites_file(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert "ok      " in done.stdout
     assert "custom_satellites.json" in done.stdout
+
+
+def test_decoded_rejects_out_of_range_coords_and_forbidden_null_placeholders(copy: Path) -> None:
+    replace_in(DECODED, "51.2,14.8,517.3", "95.2,14.8,517.3")(copy)
+    problems = problems_of(check_satellite(99999, copy / "data", copy / "results", only={"decoded.csv"}), "decoded.csv")
+    assert any("rx_lat is '95.2'" in p for p in problems)
+
+    replace_in(DECODED, "95.2,14.8,517.3", "51.2,14.8,517.3")(copy)
+    replace_in(DECODED, "7412,3705", "NaN,3705")(copy)
+    problems = problems_of(check_satellite(99999, copy / "data", copy / "results", only={"decoded.csv"}), "decoded.csv")
+    assert any("forbidden placeholder 'NaN'" in p for p in problems)

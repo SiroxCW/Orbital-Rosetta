@@ -122,6 +122,9 @@ def test_numbers_and_texts_in_a_column() -> None:
     assert typed_column(["ok", "", "bad"]) == ["ok", None, "bad"]
     # Not a value a JSON answer can carry, and forbidden by the contract.
     assert typed_column(["1", "NaN"]) == ["1", "NaN"]
+    # Underscore labels like "1_0" must stay strings and 64-bit ints must not lose precision.
+    assert typed_column(["1_0", "2_0"]) == ["1_0", "2_0"]
+    assert typed_column(["9007199254740993"]) == [9007199254740993]
 
 
 @pytest.mark.parametrize("call", ["decoded", "orbit", "frames/0", "examples", "log", "run-log", "report", "decoder"])

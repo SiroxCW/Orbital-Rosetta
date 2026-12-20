@@ -10,6 +10,8 @@ import io
 import json
 import math
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -53,6 +55,12 @@ DECODED_COLUMNS = [
 ]
 ILLUMINATIONS = {"sunlit", "penumbra", "eclipse"}
 PLAIN_QUALITIES = {"ok", "bad", "unchecked"}
+FORBIDDEN_NULL_CELLS = {"NaN", "nan", "null", "None", "-"}
+DECODED_NUMBER_LIMITS: dict[str, tuple[float | None, float | None]] = {
+    "rx_lat": (-90, 90),
+    "rx_lon": (-180, 180),
+    "rx_alt_km": (None, None),
+}
 STEP_NAMES = {
     1: "Load data",
     2: "Check feasibility",
@@ -171,11 +179,35 @@ def schema_problems(value: Any, schema_name: str) -> list[str]:
     return [f"{error.json_path}: {error.message}" for error in errors]
 
 
+_JSON_CACHE_MAX = 128
+_json_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int, int], Any, list[str]]] = OrderedDict()
+_json_cache_lock = threading.Lock()
+
+
 def read_checked_json(path: Path, schema_name: str) -> tuple[Any, list[str]]:
+    try:
+        stat = path.stat()
+    except OSError:
+        value, problems = read_json(path)
+        if problems:
+            return None, problems
+        return value, schema_problems(value, schema_name)
+    stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    key = (path, schema_name)
+    with _json_cache_lock:
+        hit = _json_cache.get(key)
+        if hit is not None and hit[0] == stamp:
+            _json_cache.move_to_end(key)
+            return hit[1], list(hit[2])
     value, problems = read_json(path)
-    if problems:
-        return None, problems
-    return value, schema_problems(value, schema_name)
+    checked_problems = problems if problems else schema_problems(value, schema_name)
+    stored_value = None if problems else value
+    with _json_cache_lock:
+        _json_cache[key] = (stamp, stored_value, checked_problems)
+        _json_cache.move_to_end(key)
+        while len(_json_cache) > _JSON_CACHE_MAX:
+            _json_cache.popitem(last=False)
+    return stored_value, list(checked_problems)
 
 
 def _read_table_rows(path: Path) -> tuple[list[str], list[list[str]], list[str]]:
@@ -407,7 +439,9 @@ def read_fields(path: Path, norad: int) -> tuple[list[str] | None, list[str]]:
     return columns, norad_problems(fields, norad)
 
 
-def _decoded_row_problems(cells: list[str], col: dict[str, int], frame_count: int) -> tuple[int | None, list[str]]:
+def _decoded_row_problems(
+    cells: list[str], header: list[str], col: dict[str, int], frame_count: int
+) -> tuple[int | None, list[str]]:
     problems = []
     frame_row_text = cells[col["frame_row"]]
     frame_row = whole_number(frame_row_text)
@@ -433,6 +467,17 @@ def _decoded_row_problems(cells: list[str], col: dict[str, int], frame_count: in
     rx_illum = cells[col["rx_illum"]]
     if rx_illum not in ILLUMINATIONS:
         problems.append(f"rx_illum is '{rx_illum}'")
+    for column, (lowest, highest) in DECODED_NUMBER_LIMITS.items():
+        text = cells[col[column]]
+        value = number(text)
+        too_low = value is not None and lowest is not None and value < lowest
+        too_high = value is not None and highest is not None and value > highest
+        if value is None or too_low or too_high:
+            problems.append(f"{column} is '{text}'")
+    observer_idx = col["observer"]
+    for idx, cell in enumerate(cells):
+        if idx != observer_idx and cell in FORBIDDEN_NULL_CELLS:
+            problems.append(f"{header[idx]} uses forbidden placeholder '{cell}' instead of an empty cell")
     return frame_row, problems + _decoded_time_problems(cells, col)
 
 
@@ -468,7 +513,7 @@ def decoded_problems(path: Path, frame_count: int, field_columns: list[str] | No
     col = {name: i for i, name in enumerate(header)}
     seen: set[int | None] = set()
     for line_number, cells in enumerate(rows, start=2):
-        frame_row, row_problems = _decoded_row_problems(cells, col, frame_count)
+        frame_row, row_problems = _decoded_row_problems(cells, header, col, frame_count)
         seen.add(frame_row)
         problems += [f"line {line_number}: {problem}" for problem in row_problems]
     problems += [f"row {index} of frames.csv has no row here" for index in range(frame_count) if index not in seen]

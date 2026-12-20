@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import threading
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -214,7 +215,7 @@ def read_secrets(config_file: Path) -> list[str]:
 
 
 def hide_secrets(text: str, secrets: list[str]) -> str:
-    for secret in secrets:
+    for secret in sorted(secrets, key=len, reverse=True):
         text = text.replace(secret, "[hidden]")
     return text
 
@@ -315,6 +316,11 @@ def run_pipeline(chain: Chain) -> bool:
     write_status(results_dir, running_status(chain.settings, chain.norad, PIPELINE, chain.started_at_utc))
     exit_code, reason = run_command(chain, PIPELINE)
     status, problem = read_status(results_dir, chain.norad)
+    if status is not None and isinstance(status.get("message"), str):
+        clean_message = hide_secrets(status["message"], chain.secrets)
+        if clean_message != status["message"]:
+            status = {**status, "message": clean_message}
+            write_status(results_dir, status)
     if exit_code != 0:
         if status is None or status["state"] != "failed":
             write_failed(chain, f"The pipeline failed: {reason}")
@@ -325,6 +331,12 @@ def run_pipeline(chain: Chain) -> bool:
         return False
     if status["state"] in ("running", "not_checked"):
         write_failed(chain, "The pipeline ended without an error, but it left no final state.")
+        return False
+    if chain.mode == "decode" and status["state"] == "ready":
+        write_failed(chain, "The pipeline ended without an error, but stopped at ready during a full decode.")
+        return False
+    if chain.mode == "check" and status["state"] == "decoded":
+        write_failed(chain, "The pipeline ended without an error, but wrote decoded during a feasibility check.")
         return False
     if status["state"] == "decoded":
         problem = first_problem(chain, DECODED_FILES)
@@ -396,7 +408,11 @@ def main(arguments: list[str]) -> int:
         return 2
     started_at_utc = arguments[2] if len(arguments) == 3 else now_utc()
     secrets = read_secrets(REPO_ROOT / "config.json")
-    return run_chain(Settings.load(), int(arguments[0]), arguments[1], started_at_utc, secrets)
+    try:
+        return run_chain(Settings.load(), int(arguments[0]), arguments[1], started_at_utc, secrets)
+    except Exception:
+        sys.stderr.write(hide_secrets(traceback.format_exc(), secrets))
+        return 1
 
 
 if __name__ == "__main__":

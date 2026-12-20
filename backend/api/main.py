@@ -133,9 +133,20 @@ def frontend_response(dist: Path, path: str) -> Response:
             "Run: cd frontend && npm install && npm run build",
             status_code=503,
         )
-    wanted = (dist / path).resolve()
-    if wanted.is_file() and wanted.is_relative_to(dist.resolve()):
-        return FileResponse(wanted)
+    if "\x00" in path or "\\" in path:
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    rel = Path(path)
+    if rel.is_absolute() or rel.drive:
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    try:
+        dist_resolved = dist.resolve()
+        wanted = (dist_resolved / rel).resolve()
+        is_asset = wanted.is_relative_to(dist_resolved) and wanted.is_file()
+    except (OSError, ValueError):
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    if is_asset:
+        headers = {"Cache-Control": "no-cache"} if wanted == index.resolve() else None
+        return FileResponse(wanted, headers=headers)
     if "." in path.rsplit("/", 1)[-1]:
         return PlainTextResponse(f"/{path} does not exist.", status_code=404)
     # Pages like /satellite/61784 exist only inside the frontend, which reads

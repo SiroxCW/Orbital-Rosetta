@@ -3,6 +3,7 @@
 import contextlib
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -37,6 +38,7 @@ def start_detached(module_and_arguments: list[str], settings: Settings, log: Pat
             stderr=output,
             # Its own session: what stops the web server does not reach it.
             start_new_session=True,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
         )
 
 
@@ -55,7 +57,7 @@ class Runs:
                 if process.poll() is None:
                     return True
                 self._started.pop(norad, None)
-        return lock_is_held(self._settings.results_dir, norad)
+            return lock_is_held(self._settings.results_dir, norad)
 
     def died(self, norad: int) -> bool:
         """A run was started here and ended without removing its record: it
@@ -81,7 +83,9 @@ class Runs:
             write_status(settings.results_dir, status)
             arguments = ["backend.api.chain", str(norad), mode, started_at_utc]
             try:
-                self._started[norad] = start_detached(arguments, settings, log_path(settings.results_dir, str(norad)))
+                process = start_detached(arguments, settings, log_path(settings.results_dir, str(norad)))
+                self._started[norad] = process
+                threading.Thread(target=process.wait, daemon=True).start()
             except OSError as error:
                 record_path(settings.results_dir, norad).unlink(missing_ok=True)
                 failed = {

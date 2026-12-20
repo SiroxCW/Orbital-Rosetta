@@ -4,6 +4,7 @@ status answers of the API (contracts/README.md, section 4)."""
 import json
 import os
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,14 @@ def write_in_one_step(path: Path, text: str) -> None:
     try:
         # newline: Python on Windows would write "\r\n", the contract allows only "\n".
         temporary.write_text(text, encoding="utf-8", newline="\n")
-        os.replace(temporary, path)
+        for attempt in range(5):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.01)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
