@@ -10,6 +10,7 @@ Usage, from the repository root:
 
 import sys
 import time
+import urllib.parse
 
 from backend.fetch.client import urllib_transport
 from backend.fetch.errors import FetchFailed
@@ -20,9 +21,12 @@ USAGE = "usage: python -m backend.fetch <norad number> | shortlist"
 
 
 def _hide(token: str, text: str) -> str:
-    if token and token in text:
-        return text.replace(token, "[token]")
-    return text
+    if token:
+        text = text.replace(token, "[token]")
+        quoted = urllib.parse.quote(token, safe="")
+        if quoted != token:
+            text = text.replace(quoted, "[token]")
+    return " ".join(text.splitlines())
 
 
 def main(arguments: list[str]) -> int:
@@ -46,6 +50,9 @@ def main(arguments: list[str]) -> int:
         return 0
     except FetchFailed as error:
         print(_hide(token, str(error)), file=sys.stderr)
+        return 1
+    except Exception as error:
+        print(_hide(token, f"{type(error).__name__}: {error}"), file=sys.stderr)
         return 1
 
 

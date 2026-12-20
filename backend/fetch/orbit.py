@@ -1,5 +1,6 @@
 """Orbit records from SatChecker, SatNOGS Network and SatNOGS DB."""
 
+import calendar
 import math
 from datetime import datetime, timedelta
 
@@ -25,10 +26,11 @@ def epoch_from_line1(line1: str) -> datetime | None:
         day_of_year = float(line1[20:32])
     except ValueError:
         return None
-    if not math.isfinite(day_of_year) or not (1.0 <= day_of_year < 367.0):
-        return None
     # Two digits. 57 to 99 mean 1957 to 1999, the years this format has been in use.
     year = 2000 + two_digit_year if two_digit_year < 57 else 1900 + two_digit_year
+    max_day = 367.0 if calendar.isleap(year) else 366.0
+    if not math.isfinite(day_of_year) or not (1.0 <= day_of_year < max_day):
+        return None
     try:
         raw = datetime(year, 1, 1) + timedelta(days=day_of_year - 1)
     except (ValueError, OverflowError):
@@ -42,7 +44,14 @@ def record_from_lines(line1: object, line2: object, source: str) -> tuple[dict[s
     """One orbit record, or a reason it was skipped."""
     if not isinstance(line1, str) or not isinstance(line2, str):
         return None, "orbit lines are missing"
-    if len(line1) != 69 or len(line2) != 69 or not line1.startswith("1 ") or not line2.startswith("2 "):
+    if (
+        len(line1) != 69
+        or len(line2) != 69
+        or not line1.startswith("1 ")
+        or not line2.startswith("2 ")
+        or not all(" " <= ch <= "~" for ch in line1)
+        or not all(" " <= ch <= "~" for ch in line2)
+    ):
         return None, "orbit lines are not 69 characters"
     epoch = epoch_from_line1(line1)
     if epoch is None:
@@ -92,15 +101,21 @@ def records_from_network(body: object, norad: int) -> tuple[list[dict[str, str]]
     return _take(items, "tle1", "tle2", "satnogs_network")
 
 
-def _belongs(item: dict, norad: int) -> bool:
+def record_norad(item: dict) -> int | None:
     """Prefer the object's norad_cat_id. Otherwise use the catalog number in line 1."""
     listed = item.get("norad_cat_id")
     if isinstance(listed, int) and not isinstance(listed, bool):
-        return listed == norad
+        return listed
     line1 = item.get("tle1")
-    if isinstance(line1, str) and len(line1) >= 7 and line1[2:7].isascii() and line1[2:7].isdigit():
-        return int(line1[2:7]) == norad
-    return False
+    if isinstance(line1, str) and len(line1) >= 7:
+        cat = line1[2:7].lstrip(" ")
+        if cat and cat.isascii() and cat.isdigit():
+            return int(cat)
+    return None
+
+
+def _belongs(item: dict, norad: int) -> bool:
+    return record_norad(item) == norad
 
 
 def records_from_db(body: object, norad: int) -> tuple[list[dict[str, str]], list[str]]:

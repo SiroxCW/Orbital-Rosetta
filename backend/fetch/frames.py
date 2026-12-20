@@ -27,7 +27,9 @@ def parse_api_time(value: object) -> datetime:
     else:
         raise FetchFailed(f"a message timestamp is not UTC: {value}")
     if "." in text:
-        text = text.split(".", 1)[0]
+        text, frac = text.split(".", 1)
+        if not frac or not (frac.isascii() and frac.isdigit()):
+            raise FetchFailed(f"a message timestamp is not a real time: {value}")
     if len(text) != 19 or text[10] != "T":
         raise FetchFailed(f"a message timestamp is not a real time: {value}")
     try:
@@ -54,6 +56,8 @@ def observation_text(value: object) -> str:
 def frame_line(moment: datetime, frame: object, observation: object, observer: object) -> str:
     if not isinstance(frame, str) or not _HEX_RE.fullmatch(frame):
         raise FetchFailed("a message frame is not hex with an even number of digits")
+    if observer is None:
+        observer = ""
     if not isinstance(observer, str):
         raise FetchFailed("a message has no observer")
     if "|" in observer or "\n" in observer or "\r" in observer:
@@ -64,14 +68,14 @@ def frame_line(moment: datetime, frame: object, observation: object, observer: o
 def line_from_telemetry(item: object) -> str:
     if not isinstance(item, dict):
         raise FetchFailed("a telemetry entry is not an object")
-    missing = [key for key in ("timestamp", "frame", "observer") if key not in item]
+    missing = [key for key in ("timestamp", "frame") if key not in item]
     if missing:
         raise FetchFailed(f"a telemetry entry has no {', '.join(missing)}")
     return frame_line(
         parse_api_time(item["timestamp"]),
         item["frame"],
         item.get("observation_id"),
-        item["observer"],
+        item.get("observer"),
     )
 
 
@@ -109,27 +113,37 @@ def combine_lines(existing: list[str] | None, fresh: list[str]) -> list[str]:
             left[line] -= 1
         else:
             extra.append(line)
-    return existing + extra
+    return existing + sort_lines(extra)
 
 
 def read_frame_lines(path: Path) -> list[str]:
     try:
         text = path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise FetchFailed(f"{path.name} is not valid UTF-8") from error
+    except (OSError, UnicodeDecodeError) as error:
+        raise FetchFailed(f"{path.name} cannot be read as UTF-8") from error
     if "\r" in text:
         raise FetchFailed(f"{path.name} has Windows line ends")
     parts = text.split("\n")
     if parts and parts[-1] == "":
         parts.pop()
-    return [f"{part}\n" for part in parts]
+    lines: list[str] = []
+    for row in parts:
+        cols = row.split("|")
+        if len(cols) != 4:
+            raise FetchFailed(f"{path.name} has a row without four parts")
+        try:
+            moment = datetime.strptime(cols[0], _CSV_TIME)
+        except ValueError as error:
+            raise FetchFailed(f"{path.name} has an unreadable timestamp") from error
+        lines.append(frame_line(moment, cols[1], cols[2], cols[3]))
+    return lines
 
 
 def lines_from_export(path: Path) -> list[str]:
     """A SatNOGS website export already has the four parts. The first write sorts it."""
     lines = []
     try:
-        with path.open("r", encoding="utf-8", newline=None) as fh:
+        with path.open("r", encoding="utf-8-sig", newline=None) as fh:
             for line in fh:
                 raw = line.rstrip("\n")
                 if raw == "":
@@ -142,8 +156,8 @@ def lines_from_export(path: Path) -> list[str]:
                 except ValueError as error:
                     raise FetchFailed("export.csv has a row whose time is not YYYY-MM-DD HH:MM:SS") from error
                 lines.append(frame_line(moment, parts[1], parts[2], parts[3]))
-    except UnicodeDecodeError as error:
-        raise FetchFailed("export.csv is not valid UTF-8") from error
+    except (OSError, UnicodeDecodeError) as error:
+        raise FetchFailed("export.csv cannot be read as UTF-8") from error
     if not lines:
         raise FetchFailed("export.csv has no messages")
     return sort_lines(lines)

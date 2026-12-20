@@ -5,6 +5,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from backend.fetch.errors import FetchFailed
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,9 +22,9 @@ def json_bytes(value: object) -> bytes:
 
 def write_bytes(path: Path, payload: bytes) -> None:
     """Write `payload` and then rename it into place. Both names are in `path`'s folder."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             dir=path.parent,
             prefix=f".{path.name}.",
@@ -32,6 +34,10 @@ def write_bytes(path: Path, payload: bytes) -> None:
             tmp_path = Path(tmp_file.name)
             tmp_file.write(payload)
         os.replace(tmp_path, path)
+    except OSError as error:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise FetchFailed(f"could not write {path.name}: {error}") from error
     except BaseException:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

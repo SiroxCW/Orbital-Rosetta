@@ -10,6 +10,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -22,6 +23,7 @@ USER_AGENT = "OrbitalRosetta/0.1 (hackathon; SatNOGS CC BY-SA)"
 REQUEST_TIMEOUT_S = 90
 INITIAL_BACKOFF_S = 2.0
 MAX_BACKOFF_S = 60.0
+MAX_RETRY_AFTER_S = 120.0
 SERVER_ERROR_RETRY_DELAY_S = 2.0
 _RETRYABLE_SERVER_STATUSES = {500, 502, 503, 504}
 _NEXT = re.compile(r"<([^>]+)>\s*;\s*rel=\"?next\"?")
@@ -46,13 +48,19 @@ class Cache:
         key = self._key(url)
         meta_path = self.folder / f"{key}.meta.json"
         body_path = self.folder / f"{key}.body"
-        if not meta_path.is_file() or not body_path.is_file():
-            return None
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             if not isinstance(meta, dict) or meta.get("url") != url:
                 return None
-            return Response(status=meta["status"], headers=meta["headers"], body=body_path.read_bytes(), url=url)
+            status = meta["status"]
+            headers = meta["headers"]
+            if type(status) is not int or status != 200:
+                return None
+            if not isinstance(headers, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in headers.items()
+            ):
+                return None
+            return Response(status=status, headers=headers, body=body_path.read_bytes(), url=url)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             return None
 
@@ -73,14 +81,33 @@ def _header(headers: dict[str, str], name: str) -> str:
     return ""
 
 
-def _decode_body(body: bytes, headers: dict[str, str]) -> bytes:
+def _decode_body(body: bytes, headers: dict[str, str], *, url: str, allow_corrupt: bool = False) -> bytes:
     encoding = _header(headers, "content-encoding").lower()
-    if "gzip" in encoding and body:
+    if "gzip" in encoding and body.startswith(b"\x1f\x8b"):
         try:
             return gzip.decompress(body)
-        except OSError:
-            return body
+        except (OSError, EOFError, zlib.error) as error:
+            if allow_corrupt:
+                return b""
+            raise FetchFailed(f"corrupt gzip response for {url}") from error
     return body
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        old_origin = urllib.parse.urlsplit(req.full_url)[:2]
+        new_origin = urllib.parse.urlsplit(redirected.full_url)[:2]
+        if old_origin != new_origin:
+            # Never forward credentials across scheme downgrades (https -> http) or hosts.
+            redirected.headers.pop("Authorization", None)
+            redirected.unredirected_hdrs.pop("Authorization", None)
+        return redirected
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirectHandler)
 
 
 def urllib_transport(url: str, headers: dict[str, str]) -> Response:
@@ -89,16 +116,16 @@ def urllib_transport(url: str, headers: dict[str, str]) -> Response:
         request_headers["Accept-Encoding"] = "gzip"
     request = urllib.request.Request(url, headers=request_headers)
     try:
-        with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+        with _OPENER.open(request, timeout=REQUEST_TIMEOUT_S) as response:
             resp_headers = _header_map(response.headers)
-            body = _decode_body(response.read(), resp_headers)
+            body = _decode_body(response.read(), resp_headers, url=url)
             return Response(response.status, resp_headers, body, response.geturl())
     except urllib.error.HTTPError as error:
         with error:
             resp_headers = _header_map(error.headers)
-            body = _decode_body(error.read(), resp_headers)
+            body = _decode_body(error.read(), resp_headers, url=url, allow_corrupt=True)
         return Response(error.code, resp_headers, body, url)
-    except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as error:
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError, ValueError) as error:
         reason = getattr(error, "reason", error)
         raise FetchFailed(f"request failed for {url}: {reason}") from error
 
@@ -113,7 +140,7 @@ def _header_map(headers: object) -> dict[str, str]:
     return result
 
 
-def _parse_retry_after(headers: dict[str, str], default: float) -> float:
+def _parse_retry_after(headers: dict[str, str], default: float, url: str) -> float:
     raw = _header(headers, "retry-after").strip()
     if not raw:
         return default
@@ -121,7 +148,11 @@ def _parse_retry_after(headers: dict[str, str], default: float) -> float:
         value = float(raw)
     except ValueError:
         return default
-    return value if math.isfinite(value) and value >= 0 else default
+    if not math.isfinite(value) or value < 0:
+        return default
+    if value > MAX_RETRY_AFTER_S:
+        raise FetchFailed(f"HTTP 429 for {url} (Retry-After {raw}s exceeds limit)", status=429)
+    return value
 
 
 def fetch_url(
@@ -140,7 +171,7 @@ def fetch_url(
     for attempt in range(attempts):
         response = transport(url, headers)
         if response.status == 429 and attempt + 1 < attempts:
-            sleep(_parse_retry_after(response.headers, delay))
+            sleep(_parse_retry_after(response.headers, delay, url))
             delay = min(delay * 2, MAX_BACKOFF_S)
             last_status = 429
             continue
@@ -182,27 +213,36 @@ def url_before_failing_cursor(url: str) -> str | None:
         return None
     query = urllib.parse.parse_qs(parsed.query)
     encoded = query.get("cursor", [None])[0]
-    if not isinstance(encoded, str):
+    if not isinstance(encoded, str) or not encoded:
         return None
+    unquoted = urllib.parse.unquote(encoded)
+    padded = unquoted + "=" * (-len(unquoted) % 4)
     try:
-        payload = urllib.parse.unquote(base64.b64decode(encoded).decode("utf-8"))
+        raw = base64.urlsafe_b64decode(padded).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return None
-    if not payload.startswith("p="):
+    cursor_params = urllib.parse.parse_qs(raw)
+    position = cursor_params.get("p", [None])[0]
+    if not isinstance(position, str):
         return None
-    # The first '+' is the space in the timestamp. The zone's plus was percent-encoded.
-    stamp = payload[2:].replace("+", " ", 1).replace(" ", "T", 1)
-    if stamp.endswith("+00:00"):
-        stamp = stamp[:-6] + "Z"
-    if not stamp.endswith("Z"):
+    stamp = position.strip().replace(" ", "T", 1)
+    if stamp.endswith("Z"):
+        stamp = stamp[:-1]
+    elif stamp.endswith("+00:00"):
+        stamp = stamp[:-6]
+    else:
+        return None
+    if "." in stamp:
+        stamp, frac = stamp.split(".", 1)
+        if not frac or not (frac.isascii() and frac.isdigit()):
+            return None
+    if len(stamp) != 19 or stamp[10] != "T":
         return None
     try:
-        moment = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=1)
+        moment = datetime.fromisoformat(stamp)
     except ValueError:
         return None
-    kept = {key: values[0] for key, values in query.items() if key not in {"cursor", "end"} and values}
-    kept["end"] = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(kept), ""))
+    return _page_ending_before(url, moment)
 
 
 def _oldest_timestamp(pages: list[object]) -> datetime | None:
@@ -214,13 +254,19 @@ def _oldest_timestamp(pages: list[object]) -> datetime | None:
         for item in items:
             if not isinstance(item, dict) or not isinstance(item.get("timestamp"), str):
                 continue
-            text = item["timestamp"]
+            text = item["timestamp"].strip()
             if text.endswith("Z"):
                 text = text[:-1]
+            elif text.endswith("+00:00"):
+                text = text[:-6]
+            else:
+                continue
             if "." in text:
                 text = text.split(".", 1)[0]
+            if len(text) != 19 or text[10] != "T":
+                continue
             try:
-                moment = datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+                moment = datetime.fromisoformat(text)
             except ValueError:
                 continue
             if oldest is None or moment < oldest:
@@ -234,7 +280,9 @@ def _page_ending_before(start: str, moment: datetime) -> str:
     query = urllib.parse.parse_qs(parsed.query)
     kept = {key: values[0] for key, values in query.items() if key not in {"cursor", "end"} and values}
     kept["end"] = (moment - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(kept), ""))
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(sorted(kept.items())), "")
+    )
 
 
 def collect_pages(
@@ -266,6 +314,9 @@ def collect_pages(
         body = read_json(response)
         pages.append(body)
         nxt = next_url(response, body)
+        if nxt is not None and _header(headers, "authorization"):
+            if urllib.parse.urlsplit(nxt)[:2] != urllib.parse.urlsplit(start)[:2]:
+                raise FetchFailed(f"refusing to send credentials to {nxt}")
         url = _step_past(pages, start, seen) if nxt in broken else nxt
     return pages
 
