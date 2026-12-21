@@ -1,5 +1,6 @@
 """Orbit records from SatChecker, SatNOGS Network and SatNOGS DB."""
 
+import calendar
 import math
 from datetime import datetime, timedelta
 
@@ -17,15 +18,19 @@ def epoch_from_line1(line1: str) -> datetime | None:
     """The epoch stored in columns 19-32 of line 1, rounded to the nearest second."""
     if len(line1) != 69 or not line1.startswith("1 "):
         return None
+    year_text = line1[18:20]
+    if not (year_text.isascii() and year_text.isdigit()):
+        return None
+    two_digit_year = int(year_text)
     try:
-        two_digit_year = int(line1[18:20])
         day_of_year = float(line1[20:32])
     except ValueError:
         return None
-    if not math.isfinite(day_of_year):
-        return None
     # Two digits. 57 to 99 mean 1957 to 1999, the years this format has been in use.
     year = 2000 + two_digit_year if two_digit_year < 57 else 1900 + two_digit_year
+    max_day = 367.0 if calendar.isleap(year) else 366.0
+    if not math.isfinite(day_of_year) or not (1.0 <= day_of_year < max_day):
+        return None
     try:
         raw = datetime(year, 1, 1) + timedelta(days=day_of_year - 1)
     except (ValueError, OverflowError):
@@ -39,7 +44,14 @@ def record_from_lines(line1: object, line2: object, source: str) -> tuple[dict[s
     """One orbit record, or a reason it was skipped."""
     if not isinstance(line1, str) or not isinstance(line2, str):
         return None, "orbit lines are missing"
-    if len(line1) != 69 or len(line2) != 69 or not line1.startswith("1 ") or not line2.startswith("2 "):
+    if (
+        len(line1) != 69
+        or len(line2) != 69
+        or not line1.startswith("1 ")
+        or not line2.startswith("2 ")
+        or not all(" " <= ch <= "~" for ch in line1)
+        or not all(" " <= ch <= "~" for ch in line2)
+    ):
         return None, "orbit lines are not 69 characters"
     epoch = epoch_from_line1(line1)
     if epoch is None:
@@ -79,32 +91,31 @@ def records_from_satchecker(body: object) -> tuple[list[dict[str, str]], list[st
 
 
 def records_from_network(body: object, norad: int) -> tuple[list[dict[str, str]], list[str]]:
-    records = []
-    skipped = []
-    for item in items_of(body, "a SatNOGS Network page"):
+    items = items_of(body, "a SatNOGS Network page")
+    for item in items:
         if not isinstance(item, dict):
             raise FetchFailed("a SatNOGS Network observation is not an object")
         listed = item.get("norad_cat_id")
         if listed is not None and listed != norad:
             raise FetchFailed("SatNOGS Network returned another satellite; the filter was ignored")
-        record, reason = record_from_lines(item.get("tle1"), item.get("tle2"), "satnogs_network")
-        if record is None:
-            if item.get("tle1") is not None or item.get("tle2") is not None:
-                skipped.append(f"satnogs_network: {reason}")
-            continue
-        records.append(record)
-    return records, skipped
+    return _take(items, "tle1", "tle2", "satnogs_network")
+
+
+def record_norad(item: dict) -> int | None:
+    """Prefer the object's norad_cat_id. Otherwise use the catalog number in line 1."""
+    listed = item.get("norad_cat_id")
+    if isinstance(listed, int) and not isinstance(listed, bool):
+        return listed
+    line1 = item.get("tle1")
+    if isinstance(line1, str) and len(line1) >= 7:
+        cat = line1[2:7].lstrip(" ")
+        if cat and cat.isascii() and cat.isdigit():
+            return int(cat)
+    return None
 
 
 def _belongs(item: dict, norad: int) -> bool:
-    """Prefer the object's norad_cat_id. Otherwise use the catalog number in line 1."""
-    listed = item.get("norad_cat_id")
-    if isinstance(listed, int):
-        return listed == norad
-    line1 = item.get("tle1")
-    if isinstance(line1, str) and len(line1) >= 7 and line1[2:7].isdigit():
-        return int(line1[2:7]) == norad
-    return False
+    return record_norad(item) == norad
 
 
 def records_from_db(body: object, norad: int) -> tuple[list[dict[str, str]], list[str]]:
@@ -136,13 +147,10 @@ def satellite_name(body: object, norad: int) -> str:
     # A filter for one satellite is sometimes a single object, sometimes a list.
     if isinstance(body, dict) and "results" not in body:
         body = [body]
-    matches = []
     for item in items_of(body, "the SatNOGS DB satellite answer"):
         if isinstance(item, dict) and item.get("norad_cat_id") == norad:
-            matches.append(item)
-    if not matches:
-        raise FetchFailed(f"SatNOGS DB has no satellite {norad}")
-    name = matches[0].get("name")
-    if not isinstance(name, str) or name == "":
-        raise FetchFailed(f"SatNOGS DB satellite {norad} has no name")
-    return name
+            name = item.get("name")
+            if not isinstance(name, str) or name == "":
+                raise FetchFailed(f"SatNOGS DB satellite {norad} has no name")
+            return name
+    raise FetchFailed(f"SatNOGS DB has no satellite {norad}")

@@ -1,5 +1,6 @@
 """Turn telemetry answers and a website export into frames.csv rows."""
 
+import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 from backend.fetch.errors import FetchFailed
 
 _CSV_TIME = "%Y-%m-%d %H:%M:%S"
-_HEX = set("0123456789abcdefABCDEF")
+_HEX_RE = re.compile(r"(?:[0-9a-fA-F]{2})+")
 
 
 def csv_time(moment: datetime) -> str:
@@ -26,9 +27,13 @@ def parse_api_time(value: object) -> datetime:
     else:
         raise FetchFailed(f"a message timestamp is not UTC: {value}")
     if "." in text:
-        text = text.split(".", 1)[0]
+        text, frac = text.split(".", 1)
+        if not frac or not (frac.isascii() and frac.isdigit()):
+            raise FetchFailed(f"a message timestamp is not a real time: {value}")
+    if len(text) != 19 or text[10] != "T":
+        raise FetchFailed(f"a message timestamp is not a real time: {value}")
     try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+        return datetime.fromisoformat(text)
     except ValueError as error:
         raise FetchFailed(f"a message timestamp is not a real time: {value}") from error
 
@@ -43,17 +48,19 @@ def observation_text(value: object) -> str:
         if value < 0:
             raise FetchFailed("a message observation_id is not digits")
         return str(value)
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
         return value
     raise FetchFailed("a message observation_id is not digits")
 
 
 def frame_line(moment: datetime, frame: object, observation: object, observer: object) -> str:
-    if not isinstance(frame, str) or not frame or len(frame) % 2 != 0 or any(char not in _HEX for char in frame):
+    if not isinstance(frame, str) or not _HEX_RE.fullmatch(frame):
         raise FetchFailed("a message frame is not hex with an even number of digits")
+    if observer is None:
+        observer = ""
     if not isinstance(observer, str):
         raise FetchFailed("a message has no observer")
-    if "|" in frame or "|" in observer or "\n" in observer or "\r" in observer:
+    if "|" in observer or "\n" in observer or "\r" in observer:
         raise FetchFailed("a message frame or observer contains '|' or a line break")
     return f"{csv_time(moment)}|{frame}|{observation_text(observation)}|{observer}\n"
 
@@ -61,14 +68,14 @@ def frame_line(moment: datetime, frame: object, observation: object, observer: o
 def line_from_telemetry(item: object) -> str:
     if not isinstance(item, dict):
         raise FetchFailed("a telemetry entry is not an object")
-    missing = [key for key in ("timestamp", "frame", "observer") if key not in item]
+    missing = [key for key in ("timestamp", "frame") if key not in item]
     if missing:
         raise FetchFailed(f"a telemetry entry has no {', '.join(missing)}")
     return frame_line(
         parse_api_time(item["timestamp"]),
         item["frame"],
         item.get("observation_id"),
-        item["observer"],
+        item.get("observer"),
     )
 
 
@@ -91,7 +98,7 @@ def lines_from_pages(pages: list[object]) -> list[str]:
 
 def sort_lines(lines: list[str]) -> list[str]:
     """Oldest receive time first. Equal times keep the order they arrived in."""
-    return [line for _, line in sorted(enumerate(lines), key=lambda pair: (pair[1].split("|", 1)[0], pair[0]))]
+    return sorted(lines, key=lambda line: line[:19])
 
 
 def combine_lines(existing: list[str] | None, fresh: list[str]) -> list[str]:
@@ -106,34 +113,51 @@ def combine_lines(existing: list[str] | None, fresh: list[str]) -> list[str]:
             left[line] -= 1
         else:
             extra.append(line)
-    return existing + extra
+    return existing + sort_lines(extra)
 
 
 def read_frame_lines(path: Path) -> list[str]:
-    text = path.read_bytes().decode("utf-8")
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise FetchFailed(f"{path.name} cannot be read as UTF-8") from error
     if "\r" in text:
         raise FetchFailed(f"{path.name} has Windows line ends")
     parts = text.split("\n")
     if parts and parts[-1] == "":
         parts.pop()
-    return [f"{part}\n" for part in parts]
+    lines: list[str] = []
+    for row in parts:
+        cols = row.split("|")
+        if len(cols) != 4:
+            raise FetchFailed(f"{path.name} has a row without four parts")
+        try:
+            moment = datetime.strptime(cols[0], _CSV_TIME)
+        except ValueError as error:
+            raise FetchFailed(f"{path.name} has an unreadable timestamp") from error
+        lines.append(frame_line(moment, cols[1], cols[2], cols[3]))
+    return lines
 
 
 def lines_from_export(path: Path) -> list[str]:
     """A SatNOGS website export already has the four parts. The first write sorts it."""
-    text = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n").decode("utf-8")
     lines = []
-    for raw in text.split("\n"):
-        if raw == "":
-            continue
-        parts = raw.split("|")
-        if len(parts) != 4:
-            raise FetchFailed("export.csv has a row that does not have four parts")
-        try:
-            moment = datetime.strptime(parts[0], _CSV_TIME)
-        except ValueError as error:
-            raise FetchFailed("export.csv has a row whose time is not YYYY-MM-DD HH:MM:SS") from error
-        lines.append(frame_line(moment, parts[1], parts[2], parts[3]))
+    try:
+        with path.open("r", encoding="utf-8-sig", newline=None) as fh:
+            for line in fh:
+                raw = line.rstrip("\n")
+                if raw == "":
+                    continue
+                parts = raw.split("|")
+                if len(parts) != 4:
+                    raise FetchFailed("export.csv has a row that does not have four parts")
+                try:
+                    moment = datetime.strptime(parts[0], _CSV_TIME)
+                except ValueError as error:
+                    raise FetchFailed("export.csv has a row whose time is not YYYY-MM-DD HH:MM:SS") from error
+                lines.append(frame_line(moment, parts[1], parts[2], parts[3]))
+    except (OSError, UnicodeDecodeError) as error:
+        raise FetchFailed("export.csv cannot be read as UTF-8") from error
     if not lines:
         raise FetchFailed("export.csv has no messages")
     return sort_lines(lines)

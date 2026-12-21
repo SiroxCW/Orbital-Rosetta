@@ -112,17 +112,22 @@ def to_finding(message_type: MessageType, parts: list[Candidate], total: Candida
 
 def sums_in_family(message_type: MessageType, members: list[Candidate], totals: list[Candidate]) -> list[Finding]:
     indexes = sample_indexes(len(message_type.members))
-    sampled = {id(total): [total.values[index] for index in indexes] for total in totals}
+    eligible_totals = [
+        (total, [total.values[index] for index in indexes])
+        for total in totals
+        if can_hold_the_total(total, members[0])
+    ]
     found = []
     for parts in neighbour_runs(members):
+        span_start, span_end = parts[0].offset, parts[-1].end
         allowed = tolerance(len(parts))
         sampled_sums = [sum(part.values[index] for part in parts) for index in indexes]
         sums: list[int] | None = None
-        for total in totals:
-            if not can_hold_the_total(total, parts[0]) or any(total.overlaps(part) for part in parts):
+        for total, sampled_total in eligible_totals:
+            if total.offset < span_end and span_start < total.end:
                 continue
             # The few sampled messages sort out nearly every total before all messages are compared.
-            if not mostly_equal(sampled_sums, sampled[id(total)], allowed):
+            if not mostly_equal(sampled_sums, sampled_total, allowed):
                 continue
             if sums is None:
                 sums = [sum(values) for values in zip(*(part.values for part in parts))]

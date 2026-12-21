@@ -85,3 +85,36 @@ def test_wide_readings_decode_like_their_values() -> None:
     (finding,) = clock_findings(message_type)
     counter = finding.readings[0].candidate
     assert decode(message_type.members[7].payload, counter.offset, counter.kind) == counter.values[7]
+
+
+def test_untrusted_time_quality_rows_are_excluded_from_clock_pairs() -> None:
+    from dataclasses import replace
+    from backend.pipeline.candidates import neighbour_pairs
+
+    base = passes(4)
+    # Mark every odd message as bad time_quality; pairs should still connect adjacent trusted rows (even indices).
+    patched = []
+    for idx, parsed in enumerate(base.members):
+        msg = parsed.message
+        new_msg = replace(msg, orbit=dict(msg.orbit, time_quality="bad" if idx % 2 else "ok"))
+        patched.append(replace(parsed, message=new_msg))
+    pairs = neighbour_pairs(patched)
+    assert pairs
+    assert all(patched[i].message.time_trusted and patched[j].message.time_trusted for i, j in pairs)
+    # None of the trusted pairs should reference an odd index.
+    assert all(i % 2 == 0 and j % 2 == 0 for i, j in pairs)
+
+
+def test_crc16_x25_table_matches_bitwise_reference() -> None:
+    from backend.pipeline.framing import crc16_x25
+
+    def bitwise(data: bytes) -> int:
+        crc = 0xFFFF
+        for byte in data:
+            crc ^= byte
+            for _ in range(8):
+                crc = (crc >> 1) ^ 0x8408 if crc & 1 else crc >> 1
+        return crc ^ 0xFFFF
+
+    for sample in (b"", b"123456789", RADIO_HEADER, bytes(range(256))):
+        assert crc16_x25(sample) == bitwise(sample)

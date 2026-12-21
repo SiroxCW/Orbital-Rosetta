@@ -42,7 +42,7 @@ def shortlist_numbers(settings: Settings) -> list[int]:
 def on_shortlist(settings: Settings, norad_text: str) -> int:
     """The satellite number of an address, or the 404 of the contract."""
     numbers = shortlist_numbers(settings)
-    if norad_text.isascii() and norad_text.isdigit() and int(norad_text) in numbers:
+    if len(norad_text) <= 12 and norad_text.isascii() and norad_text.isdigit() and int(norad_text) in numbers:
         return int(norad_text)
     raise ApiError(404, f"Satellite {norad_text} is not on the shortlist.")
 

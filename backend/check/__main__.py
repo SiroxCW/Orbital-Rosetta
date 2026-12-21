@@ -60,7 +60,8 @@ def main(arguments: list[str]) -> int:
     results_dir = folder_from_environment("ROSETTA_RESULTS_DIR", REPO_ROOT / "results")
     target = arguments[0]
     if target == "shortlist":
-        return report(check_shortlist(REPO_ROOT / "satellites.json", data_dir / "shortlist.json"))
+        satellites_file = folder_from_environment("ROSETTA_SATELLITES_FILE", REPO_ROOT / "satellites.json")
+        return report(check_shortlist(satellites_file, data_dir / "shortlist.json"))
     if not target.isascii() or not target.isdigit():
         print(USAGE, file=sys.stderr)
         return 2

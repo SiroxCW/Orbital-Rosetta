@@ -27,7 +27,7 @@ from typing import Any
 
 from backend.pipeline.candidates import Candidate, MessageType
 from backend.pipeline.clocks import follows_receive_time
-from backend.pipeline.findings import Finding, Reading
+from backend.pipeline.findings import Finding, Reading, strongest_without_overlap
 
 DESCRIPTION = (
     "The value differs between messages received while the satellite was in sunlight and in Earth's "
@@ -161,10 +161,12 @@ def values_at(candidate: Candidate, indexes: list[int]) -> list[int]:
     return [candidate.values[index] for index in indexes]
 
 
-def order_agrees(candidate: Candidate, bracket: Bracket, sunlit_is_higher: bool) -> bool:
+def order_agrees(
+    bracket: Bracket, sunlit_is_higher: bool, medians: dict[tuple[int, ...], float]
+) -> bool:
     """Does the middle pass differ from both outer passes in the expected direction?"""
-    in_middle = median(values_at(candidate, bracket.middle))
-    above = [in_middle - median(values_at(candidate, outer)) for outer in (bracket.before, bracket.after)]
+    in_middle = medians[tuple(bracket.middle)]
+    above = [in_middle - medians[tuple(outer)] for outer in (bracket.before, bracket.after)]
     middle_is_higher = sunlit_is_higher != bracket.middle_in_shadow
     return all(difference > 0 if middle_is_higher else difference < 0 for difference in above)
 
@@ -174,7 +176,13 @@ def order_pattern(candidate: Candidate, in_sun: list[int], in_shadow: list[int],
     share = share_higher(in_sun, in_shadow)
     if 1 - STRONG_SHARE < share < STRONG_SHARE:
         return None
-    agreeing = sum(order_agrees(candidate, bracket, share >= STRONG_SHARE) for bracket in found)
+    medians = {
+        key: median(values_at(candidate, indexes))
+        for bracket in found
+        for indexes in (bracket.before, bracket.middle, bracket.after)
+        for key in (tuple(indexes),)
+    }
+    agreeing = sum(order_agrees(bracket, share >= STRONG_SHARE, medians) for bracket in found)
     if agreeing < MIN_BRACKETS_AGREEING * len(found):
         return None
     return Pattern(
@@ -196,12 +204,14 @@ def mostly(values: list[int], number: int) -> bool:
     return 2 * values.count(number) > len(values)
 
 
-def fixed_agrees(candidate: Candidate, bracket: Bracket, number: int, fixed_in_shadow: bool) -> bool:
+def fixed_agrees(
+    bracket: Bracket, fixed_in_shadow: bool, flags: dict[tuple[int, ...], bool]
+) -> bool:
     """Do only the passes in the fixed lighting hold the number?"""
     middle_is_fixed = bracket.middle_in_shadow == fixed_in_shadow
     outer = (bracket.before, bracket.after)
-    return mostly(values_at(candidate, bracket.middle), number) == middle_is_fixed and all(
-        mostly(values_at(candidate, indexes), number) != middle_is_fixed for indexes in outer
+    return flags[tuple(bracket.middle)] == middle_is_fixed and all(
+        flags[tuple(indexes)] != middle_is_fixed for indexes in outer
     )
 
 
@@ -212,7 +222,13 @@ def fixed_pattern(candidate: Candidate, in_sun: list[int], in_shadow: list[int],
         share_there, share_elsewhere = count / len(there), elsewhere.count(number) / len(elsewhere)
         if share_there < FIXED_SHARE or share_elsewhere > 1 - FIXED_SHARE:
             continue
-        agreeing = sum(fixed_agrees(candidate, bracket, number, fixed_in_shadow) for bracket in found)
+        flags = {
+            key: mostly(values_at(candidate, indexes), number)
+            for bracket in found
+            for indexes in (bracket.before, bracket.middle, bracket.after)
+            for key in (tuple(indexes),)
+        }
+        agreeing = sum(fixed_agrees(bracket, fixed_in_shadow, flags) for bracket in found)
         if agreeing < MIN_BRACKETS_AGREEING * len(found):
             continue
         fixed, changing = ("shadow", "sunlit") if fixed_in_shadow else ("sunlit", "shadow")
@@ -318,9 +334,8 @@ def lighting_of(message_type: MessageType) -> Lighting:
     return Lighting(sunlit, eclipse, brackets(message_type, sunlit, eclipse), follows_receive_time(message_type))
 
 
-def lighting_note(message_type: MessageType, passed: int) -> str:
+def format_lighting_note(message_type: MessageType, lighting: Lighting, passed: int) -> str:
     """For the log: how many messages each lighting had in this type, and why it was tested or not."""
-    lighting = lighting_of(message_type)
     counted = (
         f"Type {message_type.label}: {len(lighting.sunlit)} messages in sunlight and {len(lighting.eclipse)} in "
         f"shadow with a checked receive time. Passes that lie between two passes in the other lighting: "
@@ -336,11 +351,16 @@ def lighting_note(message_type: MessageType, passed: int) -> str:
     return f"{counted} {live_sentence(lighting.live)} Tested: {passed} readings follow the lighting."
 
 
-def sunlight_findings(message_type: MessageType) -> list[Finding]:
-    """The readings of this type that differ clearly and consistently between sunlight and shadow."""
+def lighting_note(message_type: MessageType, passed: int) -> str:
+    """For the log: how many messages each lighting had in this type, and why it was tested or not."""
+    return format_lighting_note(message_type, lighting_of(message_type), passed)
+
+
+def sunlight_findings_with_note(message_type: MessageType) -> tuple[list[Finding], str]:
+    """Findings and log note computed from a single lighting analysis pass."""
     lighting = lighting_of(message_type)
     if not (lighting.enough_messages and lighting.enough_brackets):
-        return []
+        return [], format_lighting_note(message_type, lighting, 0)
     found = []
     for candidate in message_type.candidates:
         if candidate.distinct < MIN_DISTINCT:
@@ -348,14 +368,11 @@ def sunlight_findings(message_type: MessageType) -> list[Finding]:
         finding = lighting_finding(message_type, candidate, lighting)
         if finding is not None:
             found.append(finding)
-    return strongest_without_overlap(found)[:MAX_FINDINGS_PER_TYPE]
+    kept = strongest_without_overlap(found)[:MAX_FINDINGS_PER_TYPE]
+    return kept, format_lighting_note(message_type, lighting, len(kept))
 
 
-def strongest_without_overlap(findings: list[Finding]) -> list[Finding]:
-    """One finding per group of bytes: the same bytes pass as one byte and as two bytes in both orders."""
-    kept: list[Finding] = []
-    for finding in sorted(findings, key=lambda finding: -finding.strength):
-        candidate = finding.readings[0].candidate
-        if not any(candidate.overlaps(other.readings[0].candidate) for other in kept):
-            kept.append(finding)
+def sunlight_findings(message_type: MessageType) -> list[Finding]:
+    """The readings of this type that differ clearly and consistently between sunlight and shadow."""
+    kept, _note = sunlight_findings_with_note(message_type)
     return kept

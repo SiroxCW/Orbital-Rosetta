@@ -44,6 +44,11 @@ def test_files_outside_the_built_folder_are_not_served(dist: Path, client: TestC
     answer = client.get("/%2e%2e/secret.txt")
     assert answer.status_code == 404
     assert "secret" not in answer.text.replace("secret.txt", "")
+    assert client.get("/%5c%5c192.0.2.1%5cshare%5cfile").status_code == 404
+    assert client.get("/bad%00path").status_code == 404
+    index_resp = client.get("/index.html")
+    assert index_resp.status_code == 200
+    assert index_resp.headers["cache-control"] == "no-cache"
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])

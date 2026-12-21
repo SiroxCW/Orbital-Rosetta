@@ -1,5 +1,6 @@
 """The connection to the Grok API. The key is never printed, logged or put into an error text."""
 
+import http.client
 import json
 import time
 import urllib.error
@@ -54,7 +55,7 @@ class GrokSender:
                 if error.code != 429 or wait is None:
                     raise PipelineError(f"The Grok API answered with HTTP {error.code}.") from None
                 time.sleep(wait)
-            except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
                 raise PipelineError(f"The Grok API could not be reached ({type(error).__name__}).") from None
         raise AssertionError("unreachable: the last try either returns or raises")
 

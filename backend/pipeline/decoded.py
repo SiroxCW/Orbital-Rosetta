@@ -1,8 +1,9 @@
 """Step 5: results/<norad>/decoded.csv, one row per message, linked by `frame_row`."""
 
 from pathlib import Path
+from typing import Literal
 
-from backend.pipeline.candidates import decode
+from backend.pipeline.candidates import kind_width
 from backend.pipeline.framing import Parsed
 from backend.pipeline.outputs import write_table
 from backend.pipeline.physics import DecodedColumn
@@ -45,12 +46,16 @@ def write_decoded(path: Path, parsed: list[Parsed], labels: list[str], values: d
     `values` holds the decoded columns: column name -> {row in frames.csv: value}.
     A message without a value in a column gets an empty cell.
     """
+    by_message_row: dict[int, dict[str, str]] = {}
+    for column, by_row in values.items():
+        for frame_row, cell in by_row.items():
+            by_message_row.setdefault(frame_row, {})[column] = cell
     rows = []
     for item, label in zip(parsed, labels):
         cells = fixed_cells(item, label)
-        for column, by_row in values.items():
-            if item.message.row in by_row:
-                cells[column] = by_row[item.message.row]
+        extra = by_message_row.get(item.message.row)
+        if extra is not None:
+            cells.update(extra)
         rows.append(cells)
     write_table(path, FIXED_COLUMNS + list(values), rows)
 
@@ -62,11 +67,15 @@ def as_text(value: float) -> str:
 def decoded_values(parsed: list[Parsed], labels: list[str], columns: list[DecodedColumn]) -> dict[str, dict[int, str]]:
     """The value of every identified field in every message of its type, duplicates included."""
     values: dict[str, dict[int, str]] = {column.column: {} for column in columns}
-    by_label: dict[str, list[DecodedColumn]] = {}
+    by_label: dict[str, list[tuple[DecodedColumn, int, Literal["big", "little"], bool]]] = {}
     for column in columns:
-        by_label.setdefault(column.label, []).append(column)
+        byte_order: Literal["big", "little"] = "big" if column.kind.endswith("BE") else "little"
+        spec = (column, kind_width(column.kind), byte_order, column.kind.startswith("i"))
+        by_label.setdefault(column.label, []).append(spec)
     for item, label in zip(parsed, labels):
-        for column in by_label.get(label, []):
-            raw = decode(item.payload, column.offset, column.kind)
-            values[column.column][item.message.row] = as_text(raw * column.factor)
+        payload = item.payload
+        row = item.message.row
+        for column, width, byte_order, signed in by_label.get(label, ()):
+            raw = int.from_bytes(payload[column.offset : column.offset + width], byte_order, signed=signed)
+            values[column.column][row] = as_text(raw * column.factor)
     return values

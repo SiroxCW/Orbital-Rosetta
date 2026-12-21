@@ -66,13 +66,25 @@ def is_text(body: bytes) -> bool:
     return len(body) >= MIN_TEXT_LENGTH and all(0x20 <= byte <= 0x7E or byte in (0x0A, 0x0D) for byte in body)
 
 
+def _build_crc16_x25_table() -> tuple[int, ...]:
+    table: list[int] = []
+    for byte in range(256):
+        crc = byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8408 if crc & 1 else crc >> 1
+        table.append(crc)
+    return tuple(table)
+
+
+_CRC16_X25_TABLE = _build_crc16_x25_table()
+
+
 def crc16_x25(data: bytes) -> int:
     """The frame check sequence of AX.25 (CRC-16/X.25)."""
     crc = 0xFFFF
+    table = _CRC16_X25_TABLE
     for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0x8408 if crc & 1 else crc >> 1
+        crc = (crc >> 8) ^ table[(crc ^ byte) & 0xFF]
     return crc ^ 0xFFFF
 
 

@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from backend.pipeline.errors import PipelineError
-from backend.pipeline.framing import is_text, radio_header_length, split
+from backend.pipeline.framing import is_text, split
 from backend.pipeline.model import Model
 from backend.pipeline.inputs import Message
 
@@ -91,13 +91,22 @@ def body_of(message: Message) -> bytes:
     return split(message.raw)[1]
 
 
-def entropy_bits(counts: Counter) -> float:
+def entropy_bits(counts: Counter[int]) -> float:
     total = sum(counts.values())
     return -sum(count / total * math.log2(count / total) for count in counts.values())
 
 
 def compression_ratio(bodies: list[bytes]) -> float:
-    sample = b"".join(bodies)[:COMPRESSION_SAMPLE_BYTES]
+    chunks: list[bytes] = []
+    collected = 0
+    for body in bodies:
+        if collected >= COMPRESSION_SAMPLE_BYTES:
+            break
+        remaining = COMPRESSION_SAMPLE_BYTES - collected
+        chunk = body[:remaining]
+        chunks.append(chunk)
+        collected += len(chunk)
+    sample = b"".join(chunks)
     return round(len(zlib.compress(sample, 6)) / len(sample), 3) if sample else 1.0
 
 
@@ -137,15 +146,18 @@ def length_groups(bodies: list[bytes]) -> list[LengthGroup]:
 
 
 def measure(messages: list[Message]) -> Measurements:
-    bodies = [body_of(message) for message in messages]
+    parts = [split(message.raw) for message in messages]
+    bodies = [body for _header, body, _checksum in parts]
     binary = [body for body in bodies if not is_text(body)]
     distinct_binary = sorted(set(binary))
     trusted = [message for message in messages if message.time_trusted]
-    byte_counts = Counter(b"".join(distinct_binary))
+    byte_counts: Counter[int] = Counter()
+    for body in distinct_binary:
+        byte_counts.update(body)
     return Measurements(
         messages=len(messages),
         distinct_messages=len({message.raw for message in messages}),
-        with_radio_header=sum(radio_header_length(message.raw) > 0 for message in messages),
+        with_radio_header=sum(bool(header) for header, _body, _checksum in parts),
         text_messages=len(bodies) - len(binary),
         sunlit=sum(message.illumination == "sunlit" for message in trusted),
         eclipse=sum(message.illumination == "eclipse" for message in trusted),

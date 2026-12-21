@@ -6,6 +6,7 @@ text is built from the measured numbers.
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -92,9 +93,10 @@ def formula_factor(formula: str) -> float | None:
     if match.group(1) is None:
         return 1.0
     number = float(match.group(2))
-    if number == 0:
+    if not math.isfinite(number) or number == 0:
         return None
-    return number if match.group(1) == "*" else 1 / number
+    factor = number if match.group(1) == "*" else 1 / number
+    return factor if math.isfinite(factor) and factor != 0 else None
 
 
 def describe(index: int, finding: Finding) -> dict[str, Any]:
@@ -119,7 +121,10 @@ def describe(index: int, finding: Finding) -> dict[str, Any]:
 
 def reading_problem(answer: Any, roles: set[str]) -> str | None:
     """What is wrong with the form of the model's answer for one reading, or None when it is usable."""
-    if not isinstance(answer, dict) or answer.get("role") not in roles:
+    if not isinstance(answer, dict):
+        return "the role is not one of the finding"
+    role = answer.get("role")
+    if not isinstance(role, str) or role not in roles:
         return "the role is not one of the finding"
     name, unit, formula = answer.get("name"), answer.get("unit"), answer.get("formula")
     if name is not None and not (isinstance(name, str) and name.strip()):
@@ -140,9 +145,10 @@ def reading_problem(answer: Any, roles: set[str]) -> str | None:
 def checked_reading(answer: dict[str, Any], reason: str) -> Judgment:
     """The judgment in an answer that `reading_problem` found usable."""
     note = " ".join(answer.get("note", "").split())[:MAX_NOTE_LENGTH].strip("() ")
+    unit = answer["unit"].strip()
     return Judgment(
         name=None if answer["name"] is None else " ".join(answer["name"].split()),
-        unit="" if answer["unit"] == "raw" else answer["unit"],
+        unit="" if unit.lower() == "raw" else unit,
         formula=answer["formula"],
         confidence=f"{answer['confidence']} ({note})" if note else answer["confidence"],
         reason=reason,
@@ -156,6 +162,8 @@ def checked_judgments(
     answers = data.get("findings")
     if not isinstance(answers, list):
         return {}, ['the answer has no list "findings"']
+    if findings and not answers:
+        return {}, ['the list "findings" is empty']
     judgments: dict[tuple[int, str], Judgment] = {}
     problems: list[str] = []
     for answer in answers:
@@ -216,7 +224,17 @@ def column_name(name: str, unit: str, taken: set[str]) -> str:
     return column
 
 
-def to_field(finding: Finding, reading: Reading, judgment: Judgment | None, model_name: str, taken: set[str]) -> dict:
+def strongest_without_overlap(findings: list[Finding]) -> list[Finding]:
+    """One finding per group of bytes: the same bytes can pass as multiple overlapping readings."""
+    kept: list[Finding] = []
+    for finding in sorted(findings, key=lambda finding: -finding.strength):
+        candidate = finding.readings[0].candidate
+        if not any(candidate.overlaps(other.readings[0].candidate) for other in kept):
+            kept.append(finding)
+    return kept
+
+
+def to_field(finding: Finding, reading: Reading, judgment: Judgment | None, model_name: str, taken: set[str]) -> dict[str, Any]:
     """One entry of fields.json. Without a usable judgment the meaning stays unknown."""
     candidate, message_type = reading.candidate, finding.message_type
     start = "the whole message, which has no radio header" if has_no_header(message_type.label) else "starts after the radio header"

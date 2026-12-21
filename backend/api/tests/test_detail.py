@@ -122,6 +122,9 @@ def test_numbers_and_texts_in_a_column() -> None:
     assert typed_column(["ok", "", "bad"]) == ["ok", None, "bad"]
     # Not a value a JSON answer can carry, and forbidden by the contract.
     assert typed_column(["1", "NaN"]) == ["1", "NaN"]
+    # Underscore labels like "1_0" must stay strings and 64-bit ints must not lose precision.
+    assert typed_column(["1_0", "2_0"]) == ["1_0", "2_0"]
+    assert typed_column(["9007199254740993"]) == [9007199254740993]
 
 
 @pytest.mark.parametrize("call", ["decoded", "orbit", "frames/0", "examples", "log", "run-log", "report", "decoder"])
@@ -183,6 +186,9 @@ def test_three_example_messages_as_text(client: TestClient) -> None:
         "byte_count": 34,
         "text": "······`·····`a··EXAMPLE-SAT BEACON",
     }
+    # Both /examples and /frames/{row} cache against frames.csv and must coexist cleanly.
+    assert get(client, "frames/3")["row"] == 3
+    assert get(client, "examples")["message_count"] == 7
 
 
 def test_example_message_that_is_not_hex_is_an_error(settings: Settings, client: TestClient) -> None:

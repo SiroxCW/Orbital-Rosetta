@@ -4,12 +4,13 @@ Run from the repository root:
     uv run uvicorn backend.api.main:app --reload --port 8010
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
@@ -21,6 +22,7 @@ from backend.api.settings import Settings
 from backend.check.checks import schema_problems
 
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+logger = logging.getLogger("uvicorn.error")
 
 
 def error_response(status_code: int, message: str) -> JSONResponse:
@@ -42,8 +44,12 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     def status_of(norad: int) -> dict[str, Any]:
         return checked(current_status(settings, runs, norad), "status.schema.json")
 
-    def start(norad_text: str, mode: str) -> JSONResponse:
-        norad = on_shortlist(settings, norad_text)
+    def shortlist_norad(norad: str) -> int:
+        # norad is taken as text: a number FastAPI cannot read would be answered
+        # in FastAPI's own error shape instead of the contract's.
+        return on_shortlist(settings, norad)
+
+    def start(norad: int, mode: str) -> JSONResponse:
         started = runs.start(norad, mode)
         if started is None:
             # A run is already active. No second one is started.
@@ -55,61 +61,58 @@ def build_api_router(settings: Settings, runs: Runs) -> APIRouter:
     def list_satellites() -> dict[str, Any]:
         return checked(satellites_answer(settings, runs), "api_satellites.schema.json")
 
-    # norad is taken as text: a number FastAPI cannot read would be answered
-    # in FastAPI's own error shape instead of the contract's.
     @router.get("/satellites/{norad}/status")
-    def satellite_status(norad: str) -> dict[str, Any]:
-        return status_of(on_shortlist(settings, norad))
+    def satellite_status(norad: int = Depends(shortlist_norad)) -> dict[str, Any]:
+        return status_of(norad)
 
     @router.post("/satellites/{norad}/check")
-    def start_check(norad: str) -> JSONResponse:
+    def start_check(norad: int = Depends(shortlist_norad)) -> JSONResponse:
         return start(norad, "check")
 
     @router.post("/satellites/{norad}/decode")
-    def start_decode(norad: str) -> JSONResponse:
+    def start_decode(norad: int = Depends(shortlist_norad)) -> JSONResponse:
         return start(norad, "decode")
 
     # For the detail view only. Not a contract: see detail.py.
     # `source` is the result the reader picked: "pipeline" or "reference".
     @router.get("/satellites/{norad}/detail")
-    def satellite_detail(norad: str, source: str | None = None) -> dict[str, Any]:
-        return detail.detail_answer(settings, runs, on_shortlist(settings, norad), source)
+    def satellite_detail(norad: int = Depends(shortlist_norad), source: str | None = None) -> dict[str, Any]:
+        return detail.detail_answer(settings, runs, norad, source)
 
     @router.get("/satellites/{norad}/decoded")
-    def satellite_decoded(norad: str, source: str | None = None) -> dict[str, Any]:
-        return detail.decoded_answer(settings, runs, on_shortlist(settings, norad), source)
+    def satellite_decoded(norad: int = Depends(shortlist_norad), source: str | None = None) -> dict[str, Any]:
+        return detail.decoded_answer(settings, runs, norad, source)
 
     @router.get("/satellites/{norad}/orbit")
-    def satellite_orbit(norad: str) -> dict[str, Any]:
-        return detail.orbit_answer(settings, on_shortlist(settings, norad))
+    def satellite_orbit(norad: int = Depends(shortlist_norad)) -> dict[str, Any]:
+        return detail.orbit_answer(settings, norad)
 
     @router.get("/satellites/{norad}/frames/{row}")
-    def satellite_frame(norad: str, row: str) -> dict[str, Any]:
-        return detail.frame_answer(settings, on_shortlist(settings, norad), row)
+    def satellite_frame(row: str, norad: int = Depends(shortlist_norad)) -> dict[str, Any]:
+        return detail.frame_answer(settings, norad, row)
 
     @router.get("/satellites/{norad}/log")
-    def satellite_log(norad: str, source: str | None = None) -> dict[str, Any]:
-        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "log.md", source)
+    def satellite_log(norad: int = Depends(shortlist_norad), source: str | None = None) -> dict[str, Any]:
+        return detail.text_answer(settings, runs, norad, "log.md", source)
 
     @router.get("/satellites/{norad}/run-log")
-    def satellite_run_log(norad: str) -> dict[str, Any]:
-        return detail.run_log_answer(settings, on_shortlist(settings, norad))
+    def satellite_run_log(norad: int = Depends(shortlist_norad)) -> dict[str, Any]:
+        return detail.run_log_answer(settings, norad)
 
     @router.get("/satellites/{norad}/examples")
-    def satellite_examples(norad: str) -> dict[str, Any]:
-        return detail.examples_answer(settings, on_shortlist(settings, norad))
+    def satellite_examples(norad: int = Depends(shortlist_norad)) -> dict[str, Any]:
+        return detail.examples_answer(settings, norad)
 
     @router.get("/satellites/{norad}/report")
-    def satellite_report(norad: str, source: str | None = None) -> dict[str, Any]:
-        return detail.text_answer(settings, runs, on_shortlist(settings, norad), "report.md", source)
+    def satellite_report(norad: int = Depends(shortlist_norad), source: str | None = None) -> dict[str, Any]:
+        return detail.text_answer(settings, runs, norad, "report.md", source)
 
     @router.get("/satellites/{norad}/decoder")
-    def satellite_decoder(norad: str, source: str | None = None) -> FileResponse:
-        number = on_shortlist(settings, norad)
+    def satellite_decoder(norad: int = Depends(shortlist_norad), source: str | None = None) -> FileResponse:
         return FileResponse(
-            detail.decoder_file(settings, runs, number, source),
+            detail.decoder_file(settings, runs, norad, source),
             media_type="text/plain; charset=utf-8",
-            filename=f"decoder-{number}.ksy",
+            filename=f"decoder-{norad}.ksy",
         )
 
     # Must stay the last route of this router. Without it an unknown API path
@@ -130,9 +133,20 @@ def frontend_response(dist: Path, path: str) -> Response:
             "Run: cd frontend && npm install && npm run build",
             status_code=503,
         )
-    wanted = (dist / path).resolve()
-    if wanted.is_file() and wanted.is_relative_to(dist.resolve()):
-        return FileResponse(wanted)
+    if "\x00" in path or "\\" in path:
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    rel = Path(path)
+    if rel.is_absolute() or rel.drive:
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    try:
+        dist_resolved = dist.resolve()
+        wanted = (dist_resolved / rel).resolve()
+        is_asset = wanted.is_relative_to(dist_resolved) and wanted.is_file()
+    except (OSError, ValueError):
+        return PlainTextResponse(f"/{path} does not exist.", status_code=404)
+    if is_asset:
+        headers = {"Cache-Control": "no-cache"} if wanted == index.resolve() else None
+        return FileResponse(wanted, headers=headers)
     if "." in path.rsplit("/", 1)[-1]:
         return PlainTextResponse(f"/{path} does not exist.", status_code=404)
     # Pages like /satellite/61784 exist only inside the frontend, which reads
@@ -162,8 +176,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(error.status_code, error.message)
 
     @app.exception_handler(Exception)
-    def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
+    def unexpected_error(request: Request, error: Exception) -> JSONResponse:
         # The server logs the full error. The answer keeps the contract's shape.
+        logger.exception("Unhandled error in %s %s", request.method, request.url.path)
         return error_response(500, f"The server failed: {type(error).__name__}: {error}")
 
     # The folder is looked up on every request, because a deployment swaps it

@@ -4,7 +4,7 @@ from datetime import timedelta
 from statistics import median
 
 from backend.pipeline.candidates import Candidate, MessageType, neighbour_pairs, wide_candidate
-from backend.pipeline.findings import Finding, Reading
+from backend.pipeline.findings import Finding, Reading, strongest_without_overlap
 
 DESCRIPTION = (
     "The value grows at a steady rate compared with the time of reception. That is a clock, an uptime "
@@ -32,12 +32,14 @@ def seconds_between(message_type: MessageType, first: int, second: int) -> float
     return (members[second].message.frame_utc - members[first].message.frame_utc).total_seconds()
 
 
-def steady_rate(message_type: MessageType, candidate: Candidate, pairs: list[int]) -> tuple[float, float] | None:
+def steady_rate(
+    message_type: MessageType, candidate: Candidate, pairs: list[tuple[int, int]]
+) -> tuple[float, float] | None:
     """Ticks per second and the share of neighbouring messages that fit this rate. None: not steady."""
-    unsigned = [value % MODULUS for value in candidate.values]
+    values = candidate.values
     steps = [
-        ((unsigned[index + 1] - unsigned[index]) % MODULUS, seconds_between(message_type, index, index + 1))
-        for index in pairs
+        ((values[second] - values[first]) & 0xFFFF, seconds_between(message_type, first, second))
+        for first, second in pairs
     ]
     rate = median(step / seconds for step, seconds in steps)
     if not 0 < rate <= MAX_TICKS_PER_SECOND:
@@ -61,17 +63,9 @@ def follows_receive_time(message_type: MessageType) -> bool:
     )
 
 
-def long_pairs(message_type: MessageType) -> list[int]:
-    """Indexes i where member i + 1 was received later, but at most two days later."""
-    members = message_type.members
-    return [
-        index
-        for index in range(len(members) - 1)
-        if timedelta(0) < members[index + 1].message.frame_utc - members[index].message.frame_utc <= MAX_LONG_GAP
-    ]
-
-
-def keeps_rate_over_long_gaps(message_type: MessageType, wide: Candidate, rate: float, pairs: list[int]) -> bool:
+def keeps_rate_over_long_gaps(
+    message_type: MessageType, wide: Candidate, rate: float, pairs: list[tuple[int, int]]
+) -> bool:
     """True when the wide reading also grows at this rate between messages that are hours apart.
 
     Two bytes alone cannot show this, because they wrap around in between.
@@ -79,16 +73,16 @@ def keeps_rate_over_long_gaps(message_type: MessageType, wide: Candidate, rate: 
     if len(pairs) < MIN_PAIRS:
         return False
     fitting = 0
-    for index in pairs:
-        seconds = seconds_between(message_type, index, index + 1)
-        step = wide.values[index + 1] - wide.values[index]
+    for first, second in pairs:
+        seconds = seconds_between(message_type, first, second)
+        step = wide.values[second] - wide.values[first]
         fitting += abs(step - rate * seconds) <= rate * (SECONDS_OF_SLACK + RELATIVE_SLACK * seconds) + 1
     return fitting >= MIN_WIDE_SHARE * len(pairs)
 
 
 def widest_reading(message_type: MessageType, low_word: Candidate, rate: float) -> Candidate:
     """The two bytes that count, extended to 4 or 3 bytes when the bytes next to them count along."""
-    pairs = long_pairs(message_type)
+    pairs = neighbour_pairs(message_type.members, max_gap=MAX_LONG_GAP)
     little = low_word.kind.endswith("LE")
     for width in (4, 3):
         offset = low_word.offset if little else low_word.end - width
@@ -101,19 +95,25 @@ def widest_reading(message_type: MessageType, low_word: Candidate, rate: float) 
     return low_word
 
 
-def zero_point(message_type: MessageType, candidate: Candidate, rate: float) -> tuple[str, float]:
+def zero_point(message_type: MessageType, candidate: Candidate, rate: float) -> tuple[str, float] | None:
     """The moment at which the value would have been 0, and how far that moment spreads, in hours."""
     moments = sorted(
         parsed.message.frame_utc - timedelta(seconds=value / rate)
         for parsed, value in zip(message_type.members, candidate.values)
+        if parsed.message.time_trusted
     )
+    if not moments:
+        return None
     middle = moments[len(moments) // 2]
     spread = moments[int(0.9 * (len(moments) - 1))] - moments[int(0.1 * (len(moments) - 1))]
     return f"{middle:%Y-%m-%d %H:%M:%S}", round(spread.total_seconds() / 3600, 1)
 
 
 def to_finding(message_type: MessageType, counter: Candidate, rate: float, share: float, pair_count: int) -> Finding:
-    fell_back = sum(later < earlier for earlier, later in zip(counter.values, counter.values[1:]))
+    trusted_values = [
+        value for parsed, value in zip(message_type.members, counter.values) if parsed.message.time_trusted
+    ]
+    fell_back = sum(later < earlier for earlier, later in zip(trusted_values, trusted_values[1:]))
     measured = {"ticks_per_second": round(rate, 4), "share_of_neighbouring_messages_that_fit": round(share, 3)}
     evidence = (
         f"Grows by {rate:.4g} per second of receive time in {share:.0%} of {pair_count} pairs of messages "
@@ -127,16 +127,18 @@ def to_finding(message_type: MessageType, counter: Candidate, rate: float, share
             "point can be measured."
         )
     else:
-        zero, spread = zero_point(message_type, counter, rate)
-        measured |= {
-            "zero_point_utc": zero,
-            "zero_point_spread_hours": spread,
-            "times_the_value_fell_back": fell_back,
-        }
-        evidence += (
-            f" The {counter.width} bytes keep this rate between messages up to two days apart. Counting back at "
-            f"this rate, the value was 0 around {zero} UTC (spread {spread:g} hours). It fell back {fell_back} times."
-        )
+        zp = zero_point(message_type, counter, rate)
+        if zp is not None:
+            zero, spread = zp
+            measured |= {
+                "zero_point_utc": zero,
+                "zero_point_spread_hours": spread,
+                "times_the_value_fell_back": fell_back,
+            }
+            evidence += (
+                f" The {counter.width} bytes keep this rate between messages up to two days apart. Counting back at "
+                f"this rate, the value was 0 around {zero} UTC (spread {spread:g} hours). It fell back {fell_back} times."
+            )
     return Finding(
         test="clock",
         message_type=message_type,
@@ -165,8 +167,4 @@ def clock_findings(message_type: MessageType) -> list[Finding]:
         rate, share = steady
         counter = widest_reading(message_type, candidate, rate)
         found.append(to_finding(message_type, counter, rate, share, len(pairs)))
-    kept: list[Finding] = []
-    for finding in sorted(found, key=lambda finding: -finding.strength):
-        if not any(finding.readings[0].candidate.overlaps(other.readings[0].candidate) for other in kept):
-            kept.append(finding)
-    return kept
+    return strongest_without_overlap(found)
